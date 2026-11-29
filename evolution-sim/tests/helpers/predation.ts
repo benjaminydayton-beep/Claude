@@ -7,10 +7,15 @@ import { uniformWorld, TEST_PREDATOR } from './worlds';
 /**
  * Shared setup for the predation and camouflage evolution tests.
  * A forest test world (12 °C, moisture 0.5 → temperate forest) gets one species of plant-eaters
- * from the base template. After 6 days, the treatment run also gets 8 meat-eaters placed
- * deliberately (tests may do this; the normal game never does). The control run is identical
- * but never gets predators. Prey traits are compared at the end.
+ * from the base template. From day 6, the treatment run has meat-eaters: 8 are placed, and
+ * whenever fewer than MIN_PREDATORS remain, a few more wander in from outside (steady predator
+ * immigration). This keeps predation PRESSURE constant, which is what the test is about; whether
+ * predators can sustain themselves is a separate question. The control run is identical but never
+ * gets predators. Only the environment differs; no trait is ever set or nudged after founding.
  */
+/** Predators in the treatment world are topped up (by immigration) to at least this many. */
+export const MIN_PREDATORS = 8;
+
 export interface PreyStats {
   prey: number;
   predators: number;
@@ -28,12 +33,20 @@ export function runPredationWorld(seed: number, withPredators: boolean, days: nu
   const id = sim.spawn(e * 0.3, e * 0.3, 80);
   sim.spawn(e * 0.7, e * 0.7, 80, id);
   sim.step(6 * DAY_TICKS);
-  if (withPredators) {
-    const p = sim.spawn(e * 0.5, e * 0.3, 4, undefined, TEST_PREDATOR);
-    sim.spawn(e * 0.5, e * 0.7, 4, p, TEST_PREDATOR);
-  }
-  sim.step((days - 6) * DAY_TICKS);
   const s = sim.population.store;
+  let predSpecies = 0;
+  const countPredators = (): number => {
+    let n = 0;
+    for (let i = 0; i < s.end; i++) if (s.alive[i] && s.trait(i, T.diet) > 0.5) n++;
+    return n;
+  };
+  for (let d = 6; d < days; d++) {
+    if (withPredators && countPredators() < MIN_PREDATORS) {
+      const a = (d * 2.399) % (Math.PI * 2);
+      predSpecies = sim.spawn(e * (0.5 + 0.3 * Math.cos(a)), e * (0.5 + 0.3 * Math.sin(a)), 4, predSpecies || undefined, TEST_PREDATOR);
+    }
+    sim.step(DAY_TICKS);
+  }
   const w = sim.world;
   const r: PreyStats = { prey: 0, predators: 0, speed: 0, defense: 0, sociality: 0, camo: 0, kills: sim.population.counters.deaths[5] };
   for (let i = 0; i < s.end; i++) {
