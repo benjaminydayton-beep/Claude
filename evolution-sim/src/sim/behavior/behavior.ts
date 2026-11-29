@@ -42,9 +42,12 @@ const CONTINUE_BONUS = 0.08;
 const FOOD_SAMPLES = 7;
 /** Reusable neighbour buffer (at most this many candidates are considered). */
 const NEAR = new Int32Array(256);
-/** Walking pace (fraction of top speed) for each action. Hunters stalk slightly slower than
- *  prey can flee, so only a genuinely faster hunter catches an alert animal. */
-const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7, 0.7, 0.9, 1, 0.55];
+/**
+ * Pace (fraction of top speed) for each action. Hunters sprint (1.1) during a chase, so prey that
+ * are slower than the hunter get caught and only genuinely fast prey escape. Sprinting is paid for:
+ * movement energy rises with speed squared.
+ */
+const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7, 0.7, 1.1, 1, 0.55];
 /** Directions tried when looking for a more comfortable temperature. */
 const COMFORT_DIRS = 6;
 /** Mates are found by calls and scent, which carry further than sight. */
