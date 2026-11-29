@@ -6,7 +6,7 @@ import {
   currentMass, isMature, maxReserve, terrainCost, topSpeed, refreshBody, feltTemperature, thermalStress,
   MOVE_COST, SALT_DRINK_SWIM, MEAT_BITE, PLANT_EFF_MAX,
 } from '../creatures/physiology';
-import { camouflage, CAMO_EFFECT } from '../ecology/camouflage';
+import { camouflage, CAMO_EFFECT, COVER_EFFECT } from '../ecology/camouflage';
 import type { World } from '../world/World';
 import { BIOMES } from '../world/biomes';
 import type { WaterMap } from '../world/water';
@@ -84,15 +84,16 @@ export function attackOdds(s: CreatureStore, a: number, b: number): number {
   return 1 / (1 + Math.exp(-(2.5 * (s.attack[a] - s.resist[b]) - 1.7)));
 }
 
-/**
- * How hard creature o is to spot where it stands (0..1): its camouflage against the local colours,
- * plus vegetation cover. Predators see it from (1 − CAMO_EFFECT × this) of their normal range.
- */
-export function hiddenness(s: CreatureStore, w: World, o: number): number {
+/** Fraction of a predator's normal sensing range at which it spots creature o (colour + cover). */
+export function spottedAt(s: CreatureStore, w: World, o: number): number {
   const b = w.biome[w.cellIndex(s.x[o], s.y[o])];
   const camo = camouflage(s.lab[o * 3], s.lab[o * 3 + 1], s.lab[o * 3 + 2], b);
-  const cover = BIOMES[b].cover;
-  return 1 - (1 - camo) * (1 - cover);
+  return (1 - CAMO_EFFECT * camo) * (1 - COVER_EFFECT * BIOMES[b].cover);
+}
+
+/** How hard creature o is to spot where it stands, 0..1 (for the inspector). */
+export function hiddenness(s: CreatureStore, w: World, o: number): number {
+  return 1 - spottedAt(s, w, o);
 }
 
 function passable(ctx: BehaviorContext, x: number, y: number, swim: number): boolean {
@@ -208,7 +209,8 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     // (Like real prey, animals do not panic at a resting predator in the distance.)
     if (s.effMeat[o] >= 0.15 && (s.action[o] === Action.Hunt || d < 0.4 * R)) {
       const danger = Math.min(1, (s.effMeat[o] * s.attack[o]) / (0.4 * s.resist[slot] + 0.05));
-      const f = danger * (1 - d / R);
+      // fear builds early: a hunting predator halfway across sensing range is already alarming
+      const f = danger * Math.sqrt(1 - d / R);
       if (f > 0.05) {
         threatX += (s.x[o] - x) * f;
         threatY += (s.y[o] - y) * f;
@@ -218,7 +220,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     }
     // could I catch o? Well-camouflaged prey are only seen when close.
     if (hunting) {
-      const seen = R * (1 - CAMO_EFFECT * hiddenness(s, w, o));
+      const seen = R * spottedAt(s, w, o);
       if (d > seen) continue;
       const v = (((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * attackOdds(s, slot, o) * Math.min(1, s.body[o] / 40)) / (1 + d / R);
       if (v > preyValue) {

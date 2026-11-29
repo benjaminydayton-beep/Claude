@@ -4,10 +4,12 @@ import { BIOMES } from '../world/biomes';
  * Camouflage: how well a creature's colour matches the local biome palette, measured in OKLab
  * (a colour space where equal distances look equally different to the eye).
  * camo = 1 − (distance to the closest palette colour) / CAMO_RANGE, clamped to 0..1.
- * Predators spot prey from (1 − CAMO_EFFECT × camo) of their normal sensing range.
+ * Predators spot prey from (1 − CAMO_EFFECT × camo) × (1 − COVER_EFFECT × cover) of their normal
+ * sensing range: colour and vegetation each count on their own.
  */
 export const CAMO_RANGE = 0.22;
-export const CAMO_EFFECT = 0.6;
+export const CAMO_EFFECT = 0.75;
+export const COVER_EFFECT = 0.5;
 
 export type Lab = [number, number, number];
 
