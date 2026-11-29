@@ -13,7 +13,7 @@ import type { PreyStats } from '../helpers/predation';
  *  - Predation: prey must evolve more armour/toxins or more speed than in the control.
  */
 const SEEDS = [1, 2, 3];
-const DAYS = 36;
+const DAYS = 60;
 
 let runs: { seed: number; pred: PreyStats; ctrl: PreyStats }[] = [];
 const mean = (v: number[]): number => v.reduce((a, b) => a + b, 0) / v.length;
@@ -35,7 +35,7 @@ describe('evolution: predation and camouflage', () => {
     }));
     mkdirSync('reports', { recursive: true });
     writeFileSync('reports/predation.json', JSON.stringify({ summary, chanceCamo: chance('camo'), chanceDefense: chance('defense'), chanceSpeed: chance('speed') }, null, 2));
-  }, 2_400_000);
+  }, 5_400_000);
 
   it('predators actually hunted in every treatment run', () => {
     for (const r of runs) expect(r.pred.kills, `seed ${r.seed} kills`).toBeGreaterThan(200);

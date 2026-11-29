@@ -9,7 +9,7 @@ export async function predationRuns(seeds: number[], days: number): Promise<{ se
   const one = async (seed: number, mode: 'pred' | 'ctrl'): Promise<PreyStats> => {
     const { stdout } = await run(process.execPath, ['--import', 'tsx', 'tests/helpers/predation-run.ts', String(seed), mode, String(days)], {
       maxBuffer: 1 << 20,
-      timeout: 1_800_000,
+      timeout: 5_400_000,
     });
     return JSON.parse(stdout.trim()) as PreyStats;
   };
