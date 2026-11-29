@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (g), player tools, world events and undo: verification in progress** (2026-11-29).
+**Milestone (g), player tools, world events and undo: DONE** (2026-11-29). Full `npm run check`: all 20 checks passed. The browser check passed 44 of 44. Speed: 518 ticks/s at about 2,200 creatures (26x). The evolution test results are identical to (f): the tools change nothing unless used.
 
 **Milestone (f), UI, graphs and phylogeny: DONE** (2026-11-29). Full `npm run check`: all 19 checks passed. The browser check passed 34 of 34. Speed: 545 ticks/s at about 2,200 creatures (27x).
 
@@ -22,6 +22,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | d: full ecology and predation | `420fba1` | `git checkout 420fba1` |
 | e: creature bodies | `e8773bf` | `git checkout e8773bf` |
 | f: analysis, family tree, graphs | `cba3812` | `git checkout cba3812` |
+| g: player tools, events, undo | `da7dcfe` | `git checkout da7dcfe` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
