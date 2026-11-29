@@ -6,6 +6,10 @@ import type { CreatureStore } from './store';
 const SIZE = T.size;
 const SPEED = T.speed;
 const METAB = T.metabolism;
+const T_OPT = T.thermalOpt;
+const T_BREADTH = T.thermalBreadth;
+const INSULATION = T.insulation;
+const LIGHTNESS = T.lightness;
 const TRAIT_COUNT = TC;
 const UPKEEP_FNS = TRAITS.map((t) => t.upkeep ?? null);
 const DEEP = B.DEEP_OCEAN;
@@ -21,7 +25,7 @@ export const ENERGY_PER_KG = 100;
 /** Maximum energy reserve per kg of adult body, eu. */
 export const RESERVE_PER_KG = 60;
 /** Plant food a 1 kg, metabolism-1 creature can bite per second, eu. */
-export const BITE_RATE = 3;
+export const BITE_RATE = 4;
 /** Fraction of plant energy a plant-eater absorbs (the rest is lost as heat/waste). */
 export const PLANT_EFFICIENCY = 0.6;
 /** Base top speed, m/s, at speed trait 1. */
@@ -32,9 +36,8 @@ export const MOVE_COST = 0.06;
 export const THIRST_RATE = 1 / 150;
 /** Hydration gained per eu of plant eaten, at moisture 1 (juicy plants in wet places quench thirst). */
 export const PLANT_WATER = 0.009;
-/** Health lost per second while dehydrated, while past lifespan, while drowning. */
+/** Health lost per second while dehydrated, while drowning. */
 export const DEHYDRATION_DAMAGE = 1 / 20;
-export const OLD_AGE_DAMAGE = 1 / 30;
 export const DROWNING_DAMAGE = 1 / 6;
 /** Below this swimming ability a creature cannot enter deep water at all. */
 export const DEEP_WATER_SWIM = 0.6;
@@ -104,4 +107,38 @@ export function refreshBody(s: CreatureStore, slot: number, force = false): void
   s.cachedMass[slot] = m;
   s.upkeepRate[slot] = upkeep(s, slot);
   s.biteRate[slot] = biteRate(s, slot);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Temperature. A creature feels the air temperature plus its own warmth:
+//   insulation keeps in up to INSULATION_WARMTH °C; big bodies hold heat (+3 °C per doubling of
+//   mass); a fast metabolism makes heat; dark colours soak up sunshine by day.
+// Stress = how far the felt temperature is outside [optimum − breadth, optimum + breadth].
+// Stress costs energy every second; severe stress also damages health.
+// ---------------------------------------------------------------------------------------------
+export const INSULATION_WARMTH = 14;
+/** Energy cost per °C of stress per second, for a 1 kg creature (scales with mass^0.75). */
+export const STRESS_COST = 0.02;
+/** Stress above this many °C starts to damage health. */
+export const STRESS_DAMAGE_START = 10;
+/** Health lost per second per °C of stress beyond STRESS_DAMAGE_START. */
+export const STRESS_DAMAGE_RATE = 0.006;
+
+/** Temperature the creature actually feels, °C. `sun` is 0 (night) to 1 (full sun). */
+export function feltTemperature(s: CreatureStore, slot: number, air: number, sun: number): number {
+  const tb = slot * TRAIT_COUNT;
+  const m = Math.max(0.05, currentMass(s, slot));
+  const warmth =
+    s.traits[tb + INSULATION] * INSULATION_WARMTH +
+    3 * Math.log2(m) +
+    4 * (s.traits[tb + METAB] - 1) +
+    (0.5 - s.traits[tb + LIGHTNESS]) * 6 * sun;
+  return air + warmth;
+}
+
+/** °C outside the comfortable range (0 = comfortable). */
+export function thermalStress(s: CreatureStore, slot: number, felt: number): number {
+  const tb = slot * TRAIT_COUNT;
+  const off = Math.abs(felt - s.traits[tb + T_OPT]) - s.traits[tb + T_BREADTH];
+  return off > 0 ? off : 0;
 }

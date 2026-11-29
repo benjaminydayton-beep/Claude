@@ -60,6 +60,7 @@ function postFields(s: Simulation): void {
   };
   post(msg, [msg.biome.buffer, msg.seasonTemp.buffer, msg.moisture.buffer, msg.plant.buffer, msg.capacity.buffer]);
   lastFieldsBiomeVersion = s.biomeVersion;
+  post({ t: 'species', tick: s.tick, species: s.speciesSummary(), log: s.eventLog() });
 }
 
 function postFrame(s: Simulation, now: number): void {
@@ -101,6 +102,8 @@ function postFrame(s: Simulation, now: number): void {
       creatureCount,
       population: {
         count: store.count,
+        species: s.species.living().length,
+        inviable: s.population.counters.inviable,
         births: s.population.counters.births,
         deaths: s.population.counters.deaths.slice(),
         maxGeneration: latest?.maxGeneration ?? 0,

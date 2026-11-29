@@ -21,6 +21,8 @@ export interface StatsSample {
   /** Cumulative deaths per cause (see DEATH_LABELS). */
   deaths: number[];
   maxGeneration: number;
+  /** Species alive at this moment. */
+  speciesAlive: number;
   /** Mean and SD of every trait (indexed like TRAITS). */
   traitMean: number[];
   traitSd: number[];
@@ -38,7 +40,7 @@ export class StatsHistory {
   /** Trait means of the founding population (for "start → now" comparisons). */
   founderMean: number[] = [];
 
-  record(tick: number, world: World, plants: Plants, pop: Population, tempShift: number, rainShift: number): void {
+  record(tick: number, world: World, plants: Plants, pop: Population, tempShift: number, rainShift: number, speciesAlive: number): void {
     const plantByBiome = new Array(BIOMES.length).fill(0);
     const cellsByBiome = new Array(BIOMES.length).fill(0);
     const popByBiome = new Array(BIOMES.length).fill(0);
@@ -64,6 +66,7 @@ export class StatsHistory {
       births: pop.counters.births,
       deaths: pop.counters.deaths.slice(),
       maxGeneration: pop.maxGeneration(),
+      speciesAlive,
       traitMean: Array.from(ts.mean),
       traitSd: Array.from(ts.sd),
     };

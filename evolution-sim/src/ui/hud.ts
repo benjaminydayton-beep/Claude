@@ -10,6 +10,7 @@ export interface HudCallbacks {
   onOverlay(mode: OverlayMode): void;
   onVisitBiome(biomeId: number): void;
   onFindCreature(): void;
+  onCreatureColors(mode: 'genes' | 'species'): void;
 }
 
 export interface HoverInfo {
@@ -72,7 +73,7 @@ export class Hud {
           </div>
           <p class="dim small">The same seed always makes the same world and the same history.</p>
         </section>
-        <section>
+        <section id="life-section">
           <h2>Life</h2>
           <div class="kv"><span>Creatures alive</span><b id="pop-count"></b></div>
           <button id="find-creature" class="btn wide">🔍 Find a creature</button>
@@ -80,6 +81,8 @@ export class Hud {
           <div class="kv"><span>Died so far</span><b id="pop-deaths"></b></div>
           <p class="dim small" id="pop-death-detail"></p>
           <div class="kv"><span>Newest generation</span><b id="pop-gen"></b></div>
+          <div class="kv"><span>Species alive</span><b id="pop-species"></b></div>
+          <div class="kv" title="Young that failed because their parents were too genetically different"><span>Failed hybrid young</span><b id="pop-inviable"></b></div>
           <canvas id="pop-chart" width="300" height="70"></canvas>
           <p class="dim small"><span class="key blue"></span> creatures alive over time. Click any creature in the world to inspect it.</p>
         </section>
@@ -92,6 +95,8 @@ export class Hud {
           <h2>Map view</h2>
           <div id="overlays" class="seg wrap"></div>
           <p id="legend" class="dim small"></p>
+          <div class="row small"><span class="dim">Creature colours:</span>
+            <div id="creature-colors" class="seg"><button class="btn on" data-mode="genes">Their genes</button><button class="btn" data-mode="species">By species</button></div></div>
         </section>
         <section>
           <h2>Biomes <span class="dim small">(click ◎ to fly there)</span></h2>
@@ -175,6 +180,12 @@ export class Hud {
       this.biomeRows.set(b.id, tr);
     }
     $('#find-creature').onclick = () => cb.onFindCreature();
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#creature-colors .btn')) {
+      b.onclick = () => {
+        for (const o of document.querySelectorAll('#creature-colors .btn')) o.classList.toggle('on', o === b);
+        cb.onCreatureColors(b.dataset.mode as 'genes' | 'species');
+      };
+    }
     this.chart = $<HTMLCanvasElement>('#chart');
     this.popChart = $<HTMLCanvasElement>('#pop-chart');
     const avg = $('#traitavg tbody');
@@ -243,6 +254,8 @@ export class Hud {
     $('#pop-deaths').textContent = fmt(totalDeaths);
     $('#pop-death-detail').textContent = totalDeaths ? p.deaths.map((d, i) => `${fmt(d)} ${DEATH_LABELS[i]}`).join(' · ') : '';
     $('#pop-gen').textContent = fmt(p.maxGeneration);
+    $('#pop-species').textContent = fmt(p.species);
+    $('#pop-inviable').textContent = fmt(p.inviable);
     TRAITS.forEach((t, i) => {
       const tr = this.traitRows[i];
       const now = p.traitMean[i];

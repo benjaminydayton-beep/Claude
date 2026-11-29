@@ -17,6 +17,12 @@ import { DT } from '../core/clock';
  * every 4 ticks.
  */
 export const PLANT_UPDATE_STRIDE = 4;
+/**
+ * Grazing refuge: the part of a cell's plants that grazers cannot reach (roots, tough stems).
+ * Plants never get grazed below this fraction of the cell's current capacity, so a heavily
+ * grazed area recovers instead of collapsing to bare ground.
+ */
+export const GRAZING_REFUGE = 0.15;
 const SEED_RAIN = 0.002; // fraction of K per second
 const DIEBACK = 0.05; // fraction of excess per second
 
@@ -84,6 +90,12 @@ export class Plants {
     }
     ledger.sunlightIn += grown;
     ledger.plantDieoff += died;
+  }
+
+  /** Plant energy in cell c that grazers can actually eat right now. */
+  edible(c: number): number {
+    const e = this.biomass[c] - GRAZING_REFUGE * this.capacity[c];
+    return e > 0 ? e : 0;
   }
 
   total(): number {

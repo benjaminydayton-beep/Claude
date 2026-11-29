@@ -6,18 +6,20 @@ import { makeChild, makeFounder } from '../genetics/genetics';
 import { Action, DeathCause, CreatureStore } from './store';
 import * as P from './physiology';
 import {
-  adultMass, maxReserve, terrainCost, refreshBody,
+  adultMass, maxReserve, terrainCost, refreshBody, feltTemperature, thermalStress, currentMass,
 } from './physiology';
+import { geneticDistance } from '../genetics/genetics';
 
 // imported constants copied to locals: this loop runs for every creature every tick
 const DT = DT_;
 const DAY_TICKS = DAY_TICKS_;
-const { ENERGY_PER_KG, PLANT_EFFICIENCY, PLANT_WATER, THIRST_RATE, DEHYDRATION_DAMAGE, OLD_AGE_DAMAGE, DROWNING_DAMAGE, SALT_DRINK_SWIM } = P;
+const { ENERGY_PER_KG, PLANT_EFFICIENCY, PLANT_WATER, THIRST_RATE, DEHYDRATION_DAMAGE, DROWNING_DAMAGE, SALT_DRINK_SWIM, STRESS_COST, STRESS_DAMAGE_START, STRESS_DAMAGE_RATE } = P;
 const TRAIT_COUNT = TC;
 const METAB = T.metabolism;
 const SWIM = T.swimming;
 const LIFESPAN = T.lifespan;
-import { decide, move, isWilling, DECIDE_EVERY, type BehaviorContext } from '../behavior/behavior';
+import { decide, move, isWilling, sunFactor, DECIDE_EVERY, type BehaviorContext } from '../behavior/behavior';
+import { DEATH_CAUSES } from './store';
 import { SpatialHash } from '../spatial/hash';
 import { BIOMES } from '../world/biomes';
 import type { World } from '../world/World';
@@ -31,6 +33,13 @@ const HEAL_RATE = 0.02;
 const GROWTH_RATE = 0.025;
 /** Hydration restored per second while drinking. */
 const DRINK_RATE = 0.5;
+/**
+ * Ageing: the chance of dying of old age rises steeply with age (a Weibull hazard of shape 4, written
+ * out as age³ below, with
+ * the lifespan gene as its scale). Most die between about 60 % and 120 % of their lifespan, so
+ * generations overlap instead of dying all at once.
+ */
+const AGEING_SHAPE = 4;
 
 interface PendingBirth {
   a: number;
@@ -38,10 +47,26 @@ interface PendingBirth {
   energy: number;
 }
 
+/**
+ * Hybrid viability. Parents closer than COMPATIBLE_DISTANCE always have viable young; beyond it the
+ * chance falls in a straight line to 0 at ISOLATION_DISTANCE (they can no longer interbreed).
+ * Distances are in units where two unrelated founders are about 1.4 apart.
+ */
+export const COMPATIBLE_DISTANCE = 1.9;
+export const ISOLATION_DISTANCE = 2.6;
+
+export function hybridViability(d: number): number {
+  if (d <= COMPATIBLE_DISTANCE) return 1;
+  if (d >= ISOLATION_DISTANCE) return 0;
+  return 1 - (d - COMPATIBLE_DISTANCE) / (ISOLATION_DISTANCE - COMPATIBLE_DISTANCE);
+}
+
 export interface PopulationCounters {
   births: number;
   deaths: number[];
   mutations: number;
+  /** Young that were not viable because their parents were too genetically different. */
+  inviable: number;
 }
 
 /**
@@ -51,15 +76,18 @@ export interface PopulationCounters {
 export class Population {
   readonly store = new CreatureStore();
   readonly hash: SpatialHash;
-  readonly counters: PopulationCounters = { births: 0, deaths: [0, 0, 0, 0], mutations: 0 };
+  readonly counters: PopulationCounters = { births: 0, deaths: new Array(DEATH_CAUSES).fill(0), mutations: 0, inviable: 0 };
   private ctx: BehaviorContext;
   private geneticsRng: Rng;
+  private mortalityRng: Rng;
   private births: PendingBirth[] = [];
+  private lostToInviable = 0;
   private dead: number[] = [];
 
-  constructor(world: World, water: WaterMap, plants: Plants, behaviorRng: Rng, geneticsRng: Rng) {
+  constructor(world: World, water: WaterMap, plants: Plants, behaviorRng: Rng, geneticsRng: Rng, mortalityRng: Rng) {
     this.hash = new SpatialHash(world.extent, 8);
     this.geneticsRng = geneticsRng;
+    this.mortalityRng = mortalityRng;
     this.ctx = { store: this.store, world, water, plants, hash: this.hash, rng: behaviorRng };
   }
 
@@ -75,7 +103,7 @@ export class Population {
    * Place `count` founders of the simple base template near (x, y). Returns the energy created,
    * which the caller books (initial stock at world creation, or player-added later).
    */
-  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number): number {
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0): number {
     const s = this.store;
     const w = this.ctx.world;
     let energy = 0;
@@ -98,10 +126,12 @@ export class Population {
       s.hydration[slot] = 0.7 + 0.3 * rng.next();
       s.health[slot] = 1;
       const lifeTicks = s.trait(slot, T.lifespan) * DAY_TICKS;
-      s.age[slot] = Math.floor(rng.next() * 0.4 * lifeTicks);
+      // founders have mixed ages and breeding readiness, so they do not all die (or breed) at once
+      s.age[slot] = Math.floor(rng.next() * 0.6 * lifeTicks);
       s.birthTick[slot] = tick;
-      s.matingCooldown[slot] = Math.floor(rng.next() * DAY_TICKS * 0.3);
+      s.matingCooldown[slot] = Math.floor(rng.next() * DAY_TICKS);
       s.action[slot] = Action.Explore;
+      s.species[slot] = species;
       refreshBody(s, slot, true);
       energy += s.energy[slot] + s.body[slot];
     }
@@ -118,6 +148,7 @@ export class Population {
     let metabolism = 0;
     let digestion = 0;
     let deathLoss = 0;
+    const sun = sunFactor(w);
 
     for (let i = 0; i < s.end; i++) {
       if (!s.alive[i]) continue;
@@ -131,8 +162,9 @@ export class Population {
       // ---- act ----
       if (act === Action.Graze) {
         const room = maxReserve(s, i) - s.energy[i];
-        if (plant[cell] > 0.5 && room > 0) {
-          const bite = Math.min(s.biteRate[i] * DT, plant[cell], room / PLANT_EFFICIENCY);
+        const edible = ctx.plants.edible(cell);
+        if (edible > 0.5 && room > 0) {
+          const bite = Math.min(s.biteRate[i] * DT, edible, room / PLANT_EFFICIENCY);
           plant[cell] -= bite;
           s.energy[i] += bite * PLANT_EFFICIENCY;
           digestion += bite * (1 - PLANT_EFFICIENCY);
@@ -175,7 +207,16 @@ export class Population {
       // ---- body upkeep ----
       const tb = i * TRAIT_COUNT;
       const met = s.traits[tb + METAB];
-      const cost = (s.upkeepRate[i] + s.moveCost[i]) * DT;
+      // temperature stress costs energy (and, if severe, health), and old age may strike.
+      // Both are checked on the decision schedule (several times a second): they change slowly.
+      const scheduled = (i + tick) % DECIDE_EVERY === 0;
+      if (scheduled) {
+        const st = thermalStress(s, i, feltTemperature(s, i, w.temperature(cell), sun));
+        s.stress[i] = st;
+        s.stressCost[i] = st > 0 ? STRESS_COST * st * Math.pow(Math.max(0.05, currentMass(s, i)), 0.75) : 0;
+      }
+      const stress = s.stress[i];
+      const cost = (s.upkeepRate[i] + s.moveCost[i] + s.stressCost[i]) * DT;
       metabolism += cost;
       s.energy[i] -= cost;
       let starving = false;
@@ -200,14 +241,28 @@ export class Population {
       let damage = 0;
       if (starving) damage += STARVATION_DAMAGE;
       if (s.hydration[i] <= 0) damage += DEHYDRATION_DAMAGE;
-      if (s.age[i] > lifeTicks) damage += OLD_AGE_DAMAGE;
+      // old age: hazard per tick = (shape / L) · (age / L)^(shape − 1), checked every DECIDE_EVERY ticks
+      const ageFrac = s.age[i] / lifeTicks;
+      const oldAge = scheduled && this.mortalityRng.next() < ((DECIDE_EVERY * AGEING_SHAPE) / lifeTicks) * ageFrac * ageFrac * ageFrac;
       if (drowning) damage += DROWNING_DAMAGE;
+      const exposure = stress > STRESS_DAMAGE_START;
+      if (exposure) damage += (stress - STRESS_DAMAGE_START) * STRESS_DAMAGE_RATE;
       if (damage > 0) s.health[i] -= damage * DT;
-      else if (s.hydration[i] > 0.3 && s.energy[i] > 0.2 * maxE) s.health[i] = Math.min(1, s.health[i] + HEAL_RATE * DT);
+      else if (s.hydration[i] > 0.3 && s.energy[i] > 0.2 * maxE && ageFrac < 1) s.health[i] = Math.min(1, s.health[i] + HEAL_RATE * DT);
       s.age[i]++;
       if (s.matingCooldown[i] > 0) s.matingCooldown[i]--;
-      if (s.body[i] <= 1 || s.health[i] <= 0) {
-        const cause = drowning ? DeathCause.Drowned : starving || s.body[i] <= 1 ? DeathCause.Starved : s.hydration[i] <= 0 ? DeathCause.Thirst : DeathCause.OldAge;
+      if (s.body[i] <= 1 || s.health[i] <= 0 || oldAge) {
+        const cause = drowning
+          ? DeathCause.Drowned
+          : starving || s.body[i] <= 1
+            ? DeathCause.Starved
+            : s.hydration[i] <= 0
+              ? DeathCause.Thirst
+              : exposure && s.health[i] <= 0
+                ? DeathCause.Exposure
+                : oldAge
+                  ? DeathCause.OldAge
+                  : DeathCause.Starved;
         this.counters.deaths[cause]++;
         deathLoss += Math.max(0, s.energy[i]) + Math.max(0, s.body[i]);
         s.energy[i] = 0;
@@ -242,10 +297,20 @@ export class Population {
     s.energy[b] -= half;
     s.matingCooldown[a] = cooldown(a, half);
     s.matingCooldown[b] = cooldown(b, half);
-    for (let k = 0; k < n; k++) this.births.push({ a, b, energy: per });
+    // the more different the parents, the more of the young fail; their energy is still spent
+    const viability = hybridViability(geneticDistance(s, a, b));
+    for (let k = 0; k < n; k++) {
+      if (viability >= 1 || this.geneticsRng.next() < viability) this.births.push({ a, b, energy: per });
+      else {
+        this.counters.inviable++;
+        this.lostToInviable += per;
+      }
+    }
   }
 
   private applyBirths(tick: number, ledger: EnergyLedger): void {
+    ledger.deathLoss += this.lostToInviable;
+    this.lostToInviable = 0;
     if (this.births.length === 0) return;
     const rng = this.geneticsRng;
     for (const p of this.births) {
@@ -271,6 +336,10 @@ export class Population {
       s.parentA[child] = s.id[p.a];
       s.parentB[child] = s.id[p.b];
       s.action[child] = Action.Rest;
+      // a child belongs to its parents' species; if they differ, to the one it is genetically closer to
+      s.stress[child] = s.stress[p.a];
+      s.stressCost[child] = 0;
+      s.species[child] = s.species[p.a] === s.species[p.b] || geneticDistance(s, child, p.a) <= geneticDistance(s, child, p.b) ? s.species[p.a] : s.species[p.b];
       refreshBody(s, child, true);
       // young learn where their parent drinks
       s.waterMemory[child] = s.waterMemory[p.a] >= 0 ? s.waterMemory[p.a] : s.waterMemory[p.b];

@@ -116,3 +116,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b2e; }
   #inspector { left: 8px; right: 8px; width: auto; bottom: auto; max-height: 50vh; }
 }
 .btn.wide { width: 100%; margin: 4px 0 6px; }
+
+#species-list { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.species-row { display: grid; grid-template-columns: 14px 1fr; gap: 8px; align-items: start; padding: 4px 6px; border-radius: 6px; cursor: pointer; line-height: 1.35; }
+.species-row:hover { background: rgba(255, 255, 255, 0.06); }
+.species-row .swatch { margin-top: 3px; }
+.species-row.extinct { opacity: 0.5; }
+#event-log { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.log { font-size: 12px; padding: 3px 6px; border-left: 3px solid #8a9bb0; cursor: pointer; line-height: 1.35; }
+.log:hover { background: rgba(255, 255, 255, 0.06); }
+.log .when { color: var(--dim); font-variant-numeric: tabular-nums; }
+.log.speciation { border-color: #7fd36b; }
+.log.extinction { border-color: #ff6b6b; }
+.log.migration { border-color: #6bb6ff; }
+.log.founding { border-color: #f0c04b; }
+.row.small { margin-top: 6px; gap: 8px; flex-wrap: wrap; }
+.warn { color: #f0a04b; }

@@ -5,7 +5,7 @@
  *  3. (grouped by kind: purity, unit, determinism, energy, evolution)
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runBench } from '../bench/bench';
 import { runVisual } from '../e2e/visual';
 
@@ -33,6 +33,8 @@ else add('fail', 'The code has type errors.', (tsc.stdout + tsc.stderr).trim().s
 // 2. tests
 console.log('Running the automated tests (this can take a few minutes)...');
 const vitestOut = 'reports/vitest.json';
+// results from an earlier run must never be mistaken for this run's
+for (const f of [vitestOut, 'reports/thermal.json']) rmSync(f, { force: true });
 spawnSync(node, ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${vitestOut}`], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'inherit'] });
 
 interface Assertion {
@@ -49,10 +51,10 @@ const groups: { key: string; label: string; pendingNote?: string }[] = [
   { key: 'tests/unit/genetics', label: 'Genetics: inheritance, recombination, mutation rate, trait registry' },
   { key: 'tests/unit/spatial', label: 'Neighbour search (spatial hash) matches a full check' },
   { key: 'tests/unit/population', label: 'Creatures live, breed and die sensibly' },
-  { key: 'tests/unit/species', label: 'Species clustering', pendingNote: 'not built yet: arrives in milestone c' },
+  { key: 'tests/unit/species', label: 'Species: clustering, splitting, extinction, hybrid viability, deterministic names' },
   { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
   { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
-  { key: 'tests/evolution/thermal', label: 'Evolution: cold vs hot populations adapt their temperature tolerance', pendingNote: 'not built yet: arrives in milestone c' },
+  { key: 'tests/evolution/thermal', label: 'EVOLUTION: cold and hot populations evolve apart in preferred temperature, beyond random drift' },
   { key: 'tests/evolution/camouflage', label: 'Evolution: colour comes to match the local biome under predation', pendingNote: 'not built yet: arrives in milestone d' },
   { key: 'tests/evolution/predation', label: 'Evolution: predators push prey towards speed or defence', pendingNote: 'not built yet: arrives in milestone d' },
 ];
@@ -83,6 +85,15 @@ if (!existsSync(vitestOut)) {
     const failed = f.assertionResults.filter((a) => a.status !== 'passed');
     add(failed.length ? 'fail' : 'pass', `Other tests in ${f.name.split('/tests/')[1] ?? f.name}: ${f.assertionResults.length - failed.length} of ${f.assertionResults.length} passed.`);
   }
+}
+
+if (existsSync('reports/thermal.json')) {
+  const r = JSON.parse(readFileSync('reports/thermal.json', 'utf8')) as { divergenceC: number[]; driftBaselineC: number[]; thresholdC: number };
+  add(
+    'pending',
+    `Temperature test numbers: hot half minus cold half preferred temperature = ${r.divergenceC.map((d) => d.toFixed(1)).join(', ')} °C ` +
+      `(3 seeds). With both halves at the same temperature (chance alone): ${r.driftBaselineC.map((d) => d.toFixed(1)).join(', ')} °C. Needed to pass: above ${r.thresholdC.toFixed(1)} °C on average.`,
+  );
 }
 
 // 3. performance

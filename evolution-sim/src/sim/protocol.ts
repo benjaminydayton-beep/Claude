@@ -7,7 +7,7 @@ import type { LedgerTotals } from './core/ledger';
 
 export const SPEEDS = [1, 2, 5, 10, 25, 50, 100] as const;
 /** Floats per creature in the render buffer (see Simulation.renderBuffer). */
-export const RENDER_STRIDE = 8;
+export const RENDER_STRIDE = 9;
 
 export type ToWorker =
   | { t: 'init'; seed: number; size?: number }
@@ -41,6 +41,48 @@ export interface CreatureReport {
   y: number;
   biome: string;
   temperature: number;
+  /** Temperature the creature feels (air + its own warmth), its preferred range, and stress. */
+  feltTemperature: number;
+  comfortLow: number;
+  comfortHigh: number;
+  stress: number;
+  /** Energy spent on temperature stress, eu per second. */
+  stressCost: number;
+  speciesId: number;
+  speciesName: string;
+}
+
+export interface SpeciesSummary {
+  id: number;
+  name: string;
+  parentId: number | null;
+  parentName: string | null;
+  foundedTick: number;
+  extinctTick: number | null;
+  population: number;
+  peakPopulation: number;
+  color: number;
+  homeBiome: string;
+  traitMeans: number[];
+  x: number;
+  y: number;
+}
+
+export interface LogEntrySummary {
+  tick: number;
+  kind: 'founding' | 'speciation' | 'extinction' | 'migration';
+  text: string;
+  speciesId: number;
+  x: number;
+  y: number;
+}
+
+/** Species list and event log (sent a few times a second). */
+export interface SpeciesMessage {
+  t: 'species';
+  tick: number;
+  species: SpeciesSummary[];
+  log: LogEntrySummary[];
 }
 
 export interface InspectMessage {
@@ -52,6 +94,9 @@ export interface InspectMessage {
 /** Population summary sent with each frame. */
 export interface PopulationSummary {
   count: number;
+  /** Species alive now. */
+  species: number;
+  inviable: number;
   births: number;
   deaths: number[];
   maxGeneration: number;
@@ -108,4 +153,4 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | ErrorMessage;
+export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | ErrorMessage;

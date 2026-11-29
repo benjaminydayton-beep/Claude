@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (b), creatures with genetics and reproduction: DONE** (2026-11-29). `npm run check` passes all checks that exist so far.
+**Milestone (c), selection and species: DONE** (2026-11-29). `npm run check` passes all checks that exist so far, including the key cold-vs-hot evolution test.
 
 ## Rollback points
 These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
@@ -83,10 +83,42 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
     - Find-a-creature button; the camera starts near a herd.
     - Life panel: alive, born, deaths by cause, generation, population chart.
     - Population averages (start vs now vs spread).
+- **Milestone (c): selection and species**
+  - **Temperature traits:**
+    - preferred temperature (with pleiotropic `metab`)
+    - tolerance range (upkeep ∝ range²)
+    - insulation (fur upkeep; overheats in heat)
+    - comfort drive
+  - **Felt temperature and stress:**
+    - Felt temperature = air + insulation + body-size heat retention + metabolic heat + dark-colour sun gain.
+    - Stress costs energy, and above 10 °C it also costs health.
+    - "Seeking a better temperature" action.
+    - New death cause: heat or cold.
+  - **Hybrid viability** by parents' genetic distance (1.9 → 2.6). Failed hybrids are counted and their energy is booked as lost.
+  - **Species tracker:**
+    - 2-means split every 300 ticks.
+    - Latin binomial names with synonyms.
+    - Genus changes for far-drifted lineages.
+    - Extinction, and establishment in new biomes.
+    - Family tree via parent ids. Event log.
+  - **Population-dynamics fixes** found during testing:
+    - grazing refuge
+    - gradual (Weibull) ageing
+    - mate calls at 2.5 × sensory range
+    - breeding at 40 % reserve, bite rate 4
+    - softer founder thermal pressure
+
+    See the ARCHITECTURE change log for why each was needed.
+  - **UI:**
+    - Species list (click to fly there, extinct species optional).
+    - Event log (click to fly there).
+    - "Creature colours: by species".
+    - Inspector shows species, felt temperature, comfortable range and stress cost.
+    - Life panel shows species alive and failed hybrid young.
 - **Verification:** `npm run check` covers:
   - type check
   - purity lint
-  - 35 tests: random numbers, world, climate, plants, genetics, spatial hash, population, determinism, energy conservation (including "no food → no creature ever gains energy")
+  - 41 tests: random numbers, world, climate, plants, genetics, spatial hash, population, species, determinism, energy conservation (including "no food → no creature ever gains energy"), and **the thermal evolution test** (3 seeds, plus a same-temperature control as the drift baseline)
   - benchmark with creature counts
   - Playwright browser check: 26 checks, 19 screenshots, no console errors. The speed check verifies that the speed shown on screen is honest (averaged over 6 s); it doesn't require a fixed 100x, because that depends on the computer and the population
 
@@ -108,30 +140,50 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - 100x in the test browser averaged about 80–92x. It swings between about 55x and 100x as the population rises and falls, and the on-screen number tracks the real speed second by second.
 - Frame rate on a real GPU: **not measurable here**. The test browser uses software graphics and shows about 3 fps. Owner to read the in-game fps counter.
 
-## Next: milestone (c), selection and species
-1. Add thermal traits to the registry:
-   - thermal optimum (genes th1, th2, plus the pleiotropic `metab`)
-   - thermal breadth (upkeep ∝ breadth²)
-   - insulation (upkeep, overheats in the heat)
-2. Add thermal stress: the effective temperature uses ambient + insulation + body size + metabolic heat + dark-colour sun gain. Stress costs energy and, past a limit, health. Add a "seek comfort" action that moves along the temperature gradient.
-3. Add hybrid viability by genetic distance (D_c → D_iso).
-4. Add species clustering every 300 ticks: 2-means split, D_split ≈ 0.85·D_iso, and at least 12 members per cluster. Species ids pass to offspring.
-5. Add procedural binomial names, a phylogeny record, and speciation, extinction and migration events in an event log. Add a simple species list in the UI.
+## Measured in milestone (c)
+- **Thermal evolution test** (64-cell test world, 9 °C vs 25 °C, 20 days, 3 seeds):
+  - The hot half ends up preferring 9.1, 7.3 and 7.4 °C warmer than the cold half.
+  - The same setup at equal temperatures gives 0.7, 1.5 and 0.9 °C (chance alone). The pass threshold is mean + 3 SD = 2.5 °C.
+  - Insulation is a weaker signal: more fur in the cold on 2 of 3 seeds, so it is reported but not asserted.
+- **Speciation in a split world:**
+  - One species was placed in a cold half and a hot half (9 °C vs 25 °C).
+  - At day 60 (generation 30) the cold side split off as *Stauregella frigidus*. It prefers 11.8 °C colder and is 26 % larger, matching the real-world pattern that cold-climate animals are bigger. Nothing scripted it.
+- **Normal world, seed 1, 150 days, before the stricter split rule:**
+  - Several cold-adapted lineages split off near mountains and coasts. One lineage moved into desert and another into a lake.
+  - Extinctions and new-biome establishment were logged.
+  - Many splits were tiny (12–16 animals) and short-lived, so the rule was tightened to at least 25 members per side and a gap of at least 1.3.
+
+## Next: milestone (d), full ecology and predation
+1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
+2. Corpses: deaths become corpses that can be eaten and that decay into soil nutrients. Plant growth gets a soil factor. The ledger gets corpse and decay flows.
+3. Add the remaining ecology traits:
+   - aggression
+   - defence/toxicity
+   - sociality (herding, dilution, shared vigilance)
+4. Behaviour:
+   - fear need and Flee action
+   - Hunt and Scavenge actions
+   - Herd action
+   - contests over food and mates
+5. Camouflage: colour vs the local biome palette (OKLab) reduces how far predators see prey. Pigment cost switches on now (see the change log).
 6. Tests:
-   - **thermal evolution** (cold vs hot regions vs a neutral baseline, multiple seeds)
-   - clustering unit tests
-   - species determinism
+   - **camouflage evolution** (light vs dark palettes with predators vs a no-predator control)
+   - **predation evolution** (speed or defence rises with predators vs without)
+   - conservation with predators
+7. Watch for risk #1: does carnivory emerge from plant-eaters via scavenging in practical time? If not, report to the owner.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
 - The plant "Food" % in the biome table can exceed 100 % in wet years. That's by design: it's measured against a normal year.
 - Tundra holds very little food (as intended), so few creatures may live there until something adapts.
-- With no predators, body size keeps shrinking towards the minimum. That's expected: predation in milestone (d) is the counter-pressure. Watch whether it bottoms out at 0.3 kg.
+- With no predators, body size shrinks over time in warm places. Cold places now favour bigger bodies (heat retention), and predation in (d) is the other counter-pressure.
+- The cold north (tundra, boreal) is still rarely colonised: plants grow slowly there and founders prefer 15 °C. Cold-adapted lineages do appear over time.
+- The evolution test takes about 75 s, so `npm run check` now takes several minutes.
 - Colour is neutral until milestone (d), so it only drifts.
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (c) at step 1 above. Read `docs/ARCHITECTURE.md` §6.2 (thermal rows), §6.5, §6.8 and §6.9 first.
+Start milestone (d) at step 1 above. Read `docs/ARCHITECTURE.md` §6.3 (energy, corpses), §6.6 (behaviour), §6.7 (predation) and the change log first. Keep the evolution-test pattern: `tests/helpers/worlds.ts`, with a treatment vs control over several seeds.
 
 Key files:
 - `src/sim/traits/traits.ts` (registry)

@@ -2,6 +2,7 @@ import './ui/style.css';
 import { Renderer } from './render/Renderer';
 import { Hud, type HoverInfo } from './ui/hud';
 import { Inspector } from './ui/inspector';
+import { SpeciesPanel } from './ui/species';
 import { seedFromText } from './sim/core/rng';
 import { RENDER_STRIDE, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
 import type { OverlayMode } from './render/colors';
@@ -10,6 +11,7 @@ import type { OverlayMode } from './render/colors';
 interface EvoDebug {
   ready: boolean;
   tick: number;
+  speciesCount: number;
   timeOfDay: number;
   fps: number;
   errors: string[];
@@ -44,6 +46,7 @@ let lastFrame: FrameMessage | null = null;
 const debug: EvoDebug = {
   ready: false,
   tick: 0,
+  speciesCount: 0,
   timeOfDay: 0,
   fps: 0,
   errors: [],
@@ -96,6 +99,13 @@ const hud = new Hud(app, {
   onOverlay: (mode) => renderer.setOverlay(mode),
   onVisitBiome: (id) => visitBiome(id),
   onFindCreature: () => findCreature(),
+  onCreatureColors: (mode) => {
+    renderer.creatures.colorMode = mode;
+  },
+});
+
+const speciesPanel = new SpeciesPanel(document.getElementById('life-section')!, {
+  onGoTo: (x, y) => renderer.flyTo(x, y, 60),
 });
 
 /** Fly to a random living creature and select it. */
@@ -184,6 +194,10 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       renderer.setFields(m, m.biomeVersion);
       hud.onFields(m);
       if (!debug.ready) debug.ready = true;
+      break;
+    case 'species':
+      speciesPanel.update(m);
+      debug.speciesCount = m.species.filter((x) => x.extinctTick === null && x.population > 0).length;
       break;
     case 'inspect':
       if (m.id !== selectedId) break;

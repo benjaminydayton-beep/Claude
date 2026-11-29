@@ -93,6 +93,26 @@ export const TRAITS: TraitDef[] = [
     tradeoff: 'Swimmers move cheaply in water, graze algae and can cross deep sea, but are slow and clumsy on land.',
   },
   {
+    key: 'thermalOpt', label: 'Preferred temperature', unit: '°C', category: 'physiology', digits: 1,
+    genes: [{ gene: 'th1', weight: 1 }, { gene: 'th2', weight: 1 }, { gene: 'metab', weight: -0.4 }],
+    min: -20, max: 40, founder: 15,
+    tradeoff: 'The body temperature it works best at. No upkeep, but every degree it is tuned for one climate makes it worse off in the opposite one.',
+  },
+  {
+    key: 'thermalBreadth', label: 'Temperature tolerance', unit: '± °C', category: 'physiology', digits: 1,
+    genes: [{ gene: 'tb1', weight: 1 }, { gene: 'tb2', weight: 1 }],
+    min: 2, max: 20, founder: 7,
+    upkeep: (v, c) => 0.0012 * v * v * Math.sqrt(c.mass),
+    tradeoff: 'How far from its preferred temperature it can go without stress. A wide range needs costly protective machinery (∝ range²).',
+  },
+  {
+    key: 'insulation', label: 'Insulation (fur/fat)', unit: '', category: 'body', digits: 2,
+    genes: [{ gene: 'ins1', weight: 1 }, { gene: 'ins2', weight: 1 }, { gene: 'pigment', weight: 0.5 }],
+    min: 0, max: 1, founder: 0.2,
+    upkeep: (v, c) => 0.06 * v * Math.pow(c.mass, 0.75),
+    tradeoff: 'Keeps body heat in: up to +14 °C of warmth in the cold, but the same warmth overheats it in hot places, and fur costs energy to grow.',
+  },
+  {
     key: 'hue', label: 'Colour hue', unit: '°', category: 'colour', digits: 0,
     genes: [{ gene: 'hue1', weight: 1 }, { gene: 'hue2', weight: 1 }],
     min: 0, max: 360, founder: 30,
@@ -133,6 +153,12 @@ export const TRAITS: TraitDef[] = [
     genes: [{ gene: 'wExplore', weight: 1 }],
     min: 0, max: 1, founder: 0.5,
     tradeoff: 'How readily it wanders off to explore (shares the attention budget).',
+  },
+  {
+    key: 'wComfort', label: 'Drive: comfort', unit: '', category: 'behaviour', digits: 2,
+    genes: [{ gene: 'wComfort', weight: 1 }],
+    min: 0, max: 1, founder: 0.5,
+    tradeoff: 'How strongly being too hot or too cold makes it move somewhere better (shares the attention budget).',
   },
   {
     key: 'mutationRate', label: 'Mutation rate', unit: 'per gene', category: 'genetics', digits: 3,
@@ -181,6 +207,3 @@ export function expressTraits(geneValue: (g: number) => number, out: Float32Arra
     out[outOffset + t] = def.min + (def.max - def.min) / (1 + Math.exp(-raw));
   }
 }
-
-/** Behaviour drives normalised to the shared attention budget (they sum to 1). */
-export const DRIVE_TRAITS = ['wHunger', 'wThirst', 'wMate', 'wExplore'];

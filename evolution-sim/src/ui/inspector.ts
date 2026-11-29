@@ -63,6 +63,7 @@ export class Inspector {
     const maxScore = Math.max(0.01, ...r.scores.map((s) => s.score));
     const budget = r.traits.filter((t) => t.upkeep > 0.0005).map((t) => ({ label: t.label, v: t.upkeep }));
     budget.push({ label: 'Moving', v: r.movementCost });
+    if (r.stressCost > 0) budget.push({ label: r.feltTemperature > r.comfortHigh ? 'Overheating' : 'Keeping warm', v: r.stressCost });
     const total = budget.reduce((a, b) => a + b.v, 0);
     const parents = r.parents[0]
       ? `child of <a data-id="${r.parents[0]}">#${r.parents[0]}</a> &amp; <a data-id="${r.parents[1]}">#${r.parents[1]}</a>`
@@ -72,7 +73,7 @@ export class Inspector {
         <span class="spacer"></span>
         <button class="btn tiny follow ${this.following ? 'on' : ''}" title="Keep the camera on this creature">Follow</button>
         <button class="btn tiny close" title="Close">✕</button></header>
-      <p class="small">Generation ${r.generation} · ${parents} · ${r.children} young<br>
+      <p class="small">Species <b><i>${esc(r.speciesName)}</i></b><br>Generation ${r.generation} · ${parents} · ${r.children} young<br>
         Age ${fmt(r.ageDays)} of ${fmt(r.lifespanDays)} days · ${r.grownUp ? 'adult' : 'juvenile'} · in ${esc(r.biome)} at ${fmt(r.temperature)} °C</p>
       <h3>Doing now: ${esc(r.action)}</h3>
       <div class="scores">${r.scores
@@ -84,6 +85,9 @@ export class Inspector {
       <div class="row-bar"><span>Body</span>${bar(r.bodyMass / r.adultMass, 'body')}<span class="num">${fmt(r.bodyMass, 2)}/${fmt(r.adultMass, 2)} kg</span></div>
       <div class="row-bar"><span>Water</span>${bar(r.hydration, 'water')}<span class="num">${fmt(r.hydration * 100, 0)}%</span></div>
       <div class="row-bar"><span>Health</span>${bar(r.health, 'health')}<span class="num">${fmt(r.health * 100, 0)}%</span></div>
+      <p class="small ${r.stress > 0 ? 'warn' : ''}">Feels ${fmt(r.feltTemperature)} °C (air ${fmt(r.temperature)} °C plus its own warmth) · comfortable ${fmt(r.comfortLow)} to ${fmt(r.comfortHigh)} °C${
+        r.stress > 0 ? ` · <b>${fmt(r.stress)} °C ${r.feltTemperature > r.comfortHigh ? 'too hot' : 'too cold'}</b>, costing energy${r.stress > 10 ? ' and health' : ''}` : ' · comfortable'
+      }</p>
       ${r.matingCooldownDays > 0 ? `<p class="dim small">Can breed again in ${fmt(r.matingCooldownDays, 2)} days.</p>` : ''}
       <h3>Energy spent per second: ${fmt(total, 2)} eu</h3>
       <div class="budget">${budget

@@ -138,7 +138,7 @@ export async function runVisual(): Promise<VisualReport> {
       await page.waitForTimeout(1500);
     }
     const insp: string = await page.evaluate(() => window.__evo.inspectorText());
-    check('Clicking a creature opens the inspector (goal, condition, energy budget, traits, genome)', ['Doing now', 'Energy reserve', 'Energy spent per second', 'Traits', 'Genome'].every((w) => insp.toLowerCase().includes(w.toLowerCase())), insp.replace(/\s+/g, ' ').slice(0, 90));
+    check('Clicking a creature opens the inspector (species, goal, condition, temperature, energy budget, traits, genome)', ['Species', 'Doing now', 'Energy reserve', 'Feels', 'Energy spent per second', 'Traits', 'Genome'].every((w) => insp.toLowerCase().includes(w.toLowerCase())), insp.replace(/\s+/g, ' ').slice(0, 90));
     await shot('creature-inspector');
     await page.click('#inspector .follow').catch(() => undefined);
     await page.evaluate(() => window.__evo.setSpeed(5, false));
@@ -148,6 +148,15 @@ export async function runVisual(): Promise<VisualReport> {
     check('Follow keeps the inspector open while time passes', (await page.evaluate(() => window.__evo.inspectorText())).length > 50);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
+
+    // species list, event log, colour by species
+    const speciesRows = await page.evaluate(() => document.querySelectorAll('#species-list .species-row').length);
+    const logText = (await page.textContent('#event-log')) ?? '';
+    check('Species list shows the living species, and the event log is filled', speciesRows >= 1 && logText.length > 10, `${speciesRows} species listed; log: ${logText.slice(0, 60)}`);
+    await page.click('#creature-colors .btn[data-mode="species"]');
+    await page.waitForTimeout(600);
+    await shot('colour-by-species');
+    await page.click('#creature-colors .btn[data-mode="genes"]');
 
     // overlays
     await page.evaluate(() => window.__evo.visitBiome(3));

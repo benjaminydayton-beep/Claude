@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RENDER_STRIDE } from '../sim/protocol';
 import { WATER_LEVEL, type TerrainMesh } from './terrain';
+import { speciesColor } from './colors';
 
 /**
  * Creatures as simple low-poly bodies (one instanced mesh = one draw call for all of them).
@@ -67,6 +68,8 @@ export class CreatureLayer {
   private ids = new Float32Array(0);
   private marker: THREE.Mesh;
   selectedId = -1;
+  /** 'genes' = each creature's own colour; 'species' = one distinct colour per species. */
+  colorMode: 'genes' | 'species' = 'genes';
 
   constructor() {
     this.mesh = this.makeMesh(1024);
@@ -161,7 +164,7 @@ export class CreatureLayer {
       d.scale.set(scale * (0.8 + 0.2 * speed), scale, scale);
       d.updateMatrix();
       this.mesh.setMatrixAt(i, d.matrix);
-      const packed = this.cur[o + 6];
+      const packed = this.colorMode === 'species' ? speciesColor(this.cur[o + 8]) : this.cur[o + 6];
       this.color.setHex(packed);
       this.mesh.setColorAt(i, this.color);
       this.positions[i * 3] = x;

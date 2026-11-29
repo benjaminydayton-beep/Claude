@@ -11,17 +11,20 @@ export const enum Action {
   Drink = 2,
   SeekMate = 3,
   Explore = 4,
+  SeekComfort = 5,
 }
-export const ACTION_LABELS = ['Resting', 'Grazing', 'Going to drink', 'Looking for a mate', 'Exploring'];
-export const ACTION_COUNT = 5;
+export const ACTION_LABELS = ['Resting', 'Grazing', 'Going to drink', 'Looking for a mate', 'Exploring', 'Seeking a better temperature'];
+export const ACTION_COUNT = 6;
 
 export const enum DeathCause {
   Starved = 0,
   Thirst = 1,
   OldAge = 2,
   Drowned = 3,
+  Exposure = 4,
 }
-export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned'];
+export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned', 'died of heat or cold'];
+export const DEATH_CAUSES = 5;
 
 type ArrayCtor = Float64ArrayConstructor | Float32ArrayConstructor | Int32ArrayConstructor | Uint32ArrayConstructor | Uint8ArrayConstructor | Uint16ArrayConstructor;
 
@@ -70,6 +73,12 @@ const FIELDS = {
   cachedMass: [Float32Array, 1],
   /** Ready to breed (refreshed at the start of each tick). */
   willing: [Uint8Array, 1],
+  /** Species id (assigned by the species tracker; inherited at birth). */
+  species: [Int32Array, 1],
+  /** Temperature stress, °C beyond the comfortable range, and its energy cost in eu/s
+   *  (both refreshed on the decision schedule). */
+  stress: [Float32Array, 1],
+  stressCost: [Float32Array, 1],
   genome: [Float32Array, GENE_COUNT * 2],
   traits: [Float32Array, TRAIT_COUNT],
 } as const satisfies Record<string, readonly [ArrayCtor, number]>;
@@ -114,6 +123,9 @@ export class CreatureStore {
   biteRate!: Float32Array;
   cachedMass!: Float32Array;
   willing!: Uint8Array;
+  species!: Int32Array;
+  stress!: Float32Array;
+  stressCost!: Float32Array;
   genome!: Float32Array;
   traits!: Float32Array;
 

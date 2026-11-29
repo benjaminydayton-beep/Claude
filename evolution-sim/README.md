@@ -2,11 +2,11 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (b), creatures with genetics and reproduction.**
-> - The world, climate and plants are in.
-> - So are plant-eating creatures with diploid genomes, recombination, a heritable mutation rate, and gene-weighted decisions.
-> - Creatures eat, drink, breed, grow up and die.
-> - Temperature adaptation and species tracking arrive in milestone (c).
+> **Current stage: milestone (c), selection and species.**
+> - Plant-eaters have diploid genomes and evolve temperature preference, tolerance and insulation under real temperature stress.
+> - Species are detected automatically by clustering genomes, named, and recorded with their ancestors.
+> - Speciation, extinction and spread into new biomes appear in the event log.
+> - Predators, camouflage and the rest of the ecology arrive in milestone (d).
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -39,6 +39,8 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Fly to a biome | the ◎ button in the Biomes table |
 | Map overlays | "Map view": natural, temperature, moisture, plant food |
 | Inspect a creature | click it. **Follow** keeps the camera on it; ✕ or Esc closes the panel |
+| Species | "Species" in the side panel lists every living species (click one to fly there). "Creature colours: By species" paints each species its own colour |
+| Event log | speciation, extinction and spread into new biomes; click an entry to fly there |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
 ## Other commands
@@ -64,6 +66,7 @@ src/sim/       the simulation: pure TypeScript, no graphics. It runs in a backgr
   creatures/   creature storage (one typed array per field), body rules, the population loop
   behavior/    needs and the gene-weighted utility AI (what to do next), movement
   spatial/     the spatial hash for "who is near me?" without checking every pair
+  species/     species detection by clustering, naming, family tree, event log
   stats/       history sampling for charts
   Simulation.ts  the one entry point
   protocol.ts    the messages exchanged with the browser page
@@ -91,6 +94,16 @@ bench/  e2e/  scripts/check.ts
   - **Breeding.** Each parent passes on one shuffled copy per chromosome, with crossovers. Each allele can then mutate. How likely that is depends on the parent's own mutation-rate gene.
   - **Body.** Creatures burn energy every second. The cost depends on their body size, metabolism, senses, lifespan and swimming, plus movement. They refill by grazing (plants), drink at lakes and wetlands, grow up, breed, and die of hunger, thirst, old age or drowning.
   - **Decisions.** Every quarter-second each creature scores its options: graze, drink, look for a mate, explore, rest. Each score is *drive (a gene) × need × possibility*, and the best option wins. The inspector shows the scores.
+- **Temperature.**
+  - A creature feels the air temperature plus its own warmth. Warmth comes from insulation, from body size (big bodies hold heat), from metabolism, and from dark colour soaking up sunshine.
+  - Outside its comfortable range (preferred temperature ± tolerance), every degree costs energy, and severe stress costs health.
+  - Creatures can move somewhere more comfortable, driven by their own comfort gene.
+  - Nothing says which temperature is "right": cold and hot regions evolve apart because the better-suited breed more. A test checks this every time.
+- **Species.**
+  - Every 15 sim-seconds, each species' genomes are split into two groups (2-means clustering).
+  - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.
+  - Parents that are genetically far apart have fewer viable young, and none beyond a threshold.
+  - Names are Latin-style and describe what changed (e.g. *frigidus* for a cold-loving split). Species never merge back, so the record is a family tree.
 - **Energy ledger.**
   - Energy can only enter through sunlight, which is booked as plants grow. Every loss is booked too.
   - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.

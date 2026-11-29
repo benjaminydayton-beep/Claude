@@ -12,7 +12,10 @@ import { ACTION_COUNT, ACTION_LABELS } from './creatures/store';
 import { currentMass, maxReserve, upkeep, adultMass, isMature } from './creatures/physiology';
 import { TRAITS, TRAIT_COUNT, GENE_NAMES, GENE_COUNT, T } from './traits/traits';
 import { StatsHistory, SAMPLE_INTERVAL } from './stats/stats';
-import { RENDER_STRIDE, type CreatureReport } from './protocol';
+import { SpeciesTracker, CHECK_INTERVAL } from './species/species';
+import { feltTemperature, thermalStress } from './creatures/physiology';
+import { sunFactor } from './behavior/behavior';
+import { RENDER_STRIDE, type CreatureReport, type SpeciesSummary, type LogEntrySummary } from './protocol';
 export { RENDER_STRIDE };
 
 export interface SimConfig {
@@ -22,6 +25,11 @@ export interface SimConfig {
   yearDays?: number;
   /** Founding plant-eaters placed at world creation (default 400, in groups of 40). */
   founders?: number;
+  /**
+   * Optional: reshape the generated world before anything else happens (used by tests to build
+   * controlled worlds, e.g. a cold half and a hot half). Edits terrain and base climate only.
+   */
+  editWorld?: (world: World) => void;
 }
 
 /** Ticks between recomputing cell temperature/moisture and plant capacity. */
@@ -35,7 +43,7 @@ const FOUNDER_GROUP = 40;
  * Same config + same sequence of step() calls = identical state (checked by hash()).
  */
 export class Simulation {
-  readonly cfg: Required<SimConfig>;
+  readonly cfg: Required<Omit<SimConfig, 'editWorld'>>;
   tick = 0;
   readonly world: World;
   readonly climate: Climate;
@@ -44,11 +52,13 @@ export class Simulation {
   readonly population: Population;
   readonly ledger = new EnergyLedger();
   readonly stats = new StatsHistory();
+  readonly species: SpeciesTracker;
   private rng: Rng;
   private climateRng: Rng;
   private behaviorRng: Rng;
   private geneticsRng: Rng;
   private spawnRng: Rng;
+  private mortalityRng: Rng;
   /** Increments whenever any cell changes biome, so the renderer knows to refresh. */
   biomeVersion = 0;
 
@@ -59,15 +69,19 @@ export class Simulation {
     this.behaviorRng = this.rng.fork('behavior');
     this.geneticsRng = this.rng.fork('genetics');
     this.spawnRng = this.rng.fork('spawn');
+    this.mortalityRng = this.rng.fork('mortality');
+    this.species = new SpeciesTracker(this.rng.fork('species'));
     this.world = new World(this.rng.fork('world'), this.cfg.size);
+    cfg.editWorld?.(this.world);
     this.climate = new Climate(this.climateRng, this.cfg.yearDays);
     this.world.updateFields(0, this.climate);
     this.world.reclassify(this.climate);
     this.water = new WaterMap(this.world);
     this.plants = new Plants(this.world);
-    this.population = new Population(this.world, this.water, this.plants, this.behaviorRng, this.geneticsRng);
+    this.population = new Population(this.world, this.water, this.plants, this.behaviorRng, this.geneticsRng, this.mortalityRng);
     this.ledger.initial = this.plants.initialise(0.7);
     this.ledger.initial += this.placeFounders(this.cfg.founders);
+    this.species.update(this.population.store, this.world, 0);
     this.recordStats();
   }
 
@@ -81,18 +95,27 @@ export class Simulation {
     }
     let energy = 0;
     let left = total;
+    // every founder group comes from the same simple base template: one species
+    const root = total > 0 && good.length > 0 ? this.species.newRoot(this.tick, w.extent / 2, w.extent / 2) : 0;
     while (left > 0 && good.length > 0) {
       const c = good[this.spawnRng.int(good.length)];
       const n = Math.min(FOUNDER_GROUP, left);
-      energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick);
+      energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick, root);
       left -= n;
     }
     return energy;
   }
 
-  /** Spawn a founder group (base template) at a point. Booked as player-added energy. */
-  spawn(x: number, y: number, count: number): void {
-    this.ledger.playerAdded += this.population.spawnFounders(x, y, count, this.spawnRng, this.tick);
+  /**
+   * Spawn a founder group (base template) at a point. By default it is a new lineage with its own
+   * species record; pass `speciesId` to add the group to an existing species instead (tests use
+   * this to start two separated populations as one species). Booked as player-added energy.
+   * Returns the species id.
+   */
+  spawn(x: number, y: number, count: number, speciesId?: number): number {
+    const id = speciesId ?? this.species.newRoot(this.tick, x, y);
+    this.ledger.playerAdded += this.population.spawnFounders(x, y, count, this.spawnRng, this.tick, id);
+    return id;
   }
 
   step(ticks = 1): void {
@@ -119,11 +142,12 @@ export class Simulation {
     }
     this.plants.step(t, this.ledger);
     this.population.step(t, this.ledger);
+    if (t % CHECK_INTERVAL === 0) this.species.update(this.population.store, w, t);
     if (t % SAMPLE_INTERVAL === 0) this.recordStats();
   }
 
   private recordStats(): void {
-    this.stats.record(this.tick, this.world, this.plants, this.population, this.climate.longTermTempShift(), this.climate.longTermRainShift());
+    this.stats.record(this.tick, this.world, this.plants, this.population, this.climate.longTermTempShift(), this.climate.longTermRainShift(), this.species.living().length);
   }
 
   calendar(): Calendar {
@@ -141,7 +165,7 @@ export class Simulation {
   }
 
   /**
-   * Fill the render buffer: per creature [id, x, y, heading, mass, speedTrait, colourRGB, flags].
+   * Fill the render buffer: per creature [id, x, y, heading, mass, speedTrait, colourRGB, flags, species].
    * flags = action + 8 × (moving ? 1 : 0) + 16 × swimming (0..15 scaled).
    * Returns the number of creatures written.
    */
@@ -159,6 +183,7 @@ export class Simulation {
       out[o + 5] = s.trait(i, T.speed);
       out[o + 6] = hslToPacked(s.trait(i, T.hue), s.trait(i, T.saturation), s.trait(i, T.lightness));
       out[o + 7] = s.action[i] + (s.moving[i] > 0.05 ? 8 : 0) + 16 * Math.round(s.trait(i, T.swimming) * 15);
+      out[o + 8] = s.species[i];
       n++;
     }
     return n;
@@ -176,6 +201,7 @@ export class Simulation {
     const scores = Array.from({ length: ACTION_COUNT }, (_, a) => ({ label: ACTION_LABELS[a], score: s.scores[i * ACTION_COUNT + a] }));
     const w = this.world;
     const cell = w.cellIndex(s.x[i], s.y[i]);
+    const felt = feltTemperature(s, i, w.temperature(cell), sunFactor(w));
     return {
       id,
       generation: s.generation[i],
@@ -200,17 +226,52 @@ export class Simulation {
       y: s.y[i],
       biome: BIOMES[w.biome[cell]].name,
       temperature: w.temperature(cell),
+      feltTemperature: felt,
+      comfortLow: s.trait(i, T.thermalOpt) - s.trait(i, T.thermalBreadth),
+      comfortHigh: s.trait(i, T.thermalOpt) + s.trait(i, T.thermalBreadth),
+      stress: thermalStress(s, i, felt),
+      stressCost: s.stressCost[i],
+      speciesId: s.species[i],
+      speciesName: this.species.get(s.species[i])?.name ?? 'unknown',
     };
+  }
+
+  /** Species list for the UI (living first, then extinct, newest first within each). */
+  speciesSummary(): SpeciesSummary[] {
+    const recs = this.species.records;
+    const out = recs.map((r) => ({
+      id: r.id,
+      name: r.name,
+      parentId: r.parentId,
+      parentName: r.parentId ? (this.species.get(r.parentId)?.name ?? null) : null,
+      foundedTick: r.foundedTick,
+      extinctTick: r.extinctTick,
+      population: r.population,
+      peakPopulation: r.peakPopulation,
+      color: r.color,
+      homeBiome: BIOMES[r.homeBiome].name,
+      traitMeans: Array.from(r.traitMeans),
+      x: r.x,
+      y: r.y,
+    }));
+    return out.sort((a, b) => (a.extinctTick === null) === (b.extinctTick === null) ? b.population - a.population : a.extinctTick === null ? -1 : 1);
+  }
+
+  /** Recent notable events, newest last. */
+  eventLog(limit = 200): LogEntrySummary[] {
+    return this.species.log.slice(-limit);
   }
 
   hash(): string {
     const h = new StateHasher();
     h.number(this.tick);
-    h.array(this.rng.getState()).array(this.climateRng.getState()).array(this.behaviorRng.getState()).array(this.geneticsRng.getState()).array(this.spawnRng.getState());
+    h.array(this.rng.getState()).array(this.climateRng.getState()).array(this.behaviorRng.getState()).array(this.geneticsRng.getState()).array(this.spawnRng.getState()).array(this.mortalityRng.getState());
     h.array(this.climate.serializeState());
     h.array(this.world.elevation).array(this.world.seasonTemp).array(this.world.moisture).array(this.world.biome);
     h.array(this.plants.biomass).array(this.plants.capacity);
     for (const a of this.population.store.arrays()) h.array(a);
+    h.number(this.species.records.length).number(this.species.log.length);
+    for (const r of this.species.records) h.number(r.population).array(r.centroid);
     h.array(this.ledger.values());
     return h.hex();
   }

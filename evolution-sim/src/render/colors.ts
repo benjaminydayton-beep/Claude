@@ -76,3 +76,16 @@ export function hash01(n: number): number {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
+
+/** A distinct display colour per species id (used for the species list and "colour by species"). */
+export function speciesColor(id: number): number {
+  const h = ((id * 137.508) % 360) / 360;
+  const s = 0.65;
+  const l = 0.55;
+  const f = (n: number): number => {
+    const k = (n + h * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return (f(0) << 16) | (f(8) << 8) | f(4);
+}

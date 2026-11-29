@@ -2,7 +2,7 @@ import type { Rng } from '../core/rng';
 import { DT as DT_ } from '../core/clock';
 import { T, TRAIT_COUNT as TC } from '../traits/traits';
 import { Action, ACTION_COUNT, type CreatureStore } from '../creatures/store';
-import { currentMass, isMature, maxReserve, terrainCost, topSpeed, refreshBody, MOVE_COST, SALT_DRINK_SWIM } from '../creatures/physiology';
+import { currentMass, isMature, maxReserve, terrainCost, topSpeed, refreshBody, feltTemperature, thermalStress, MOVE_COST, SALT_DRINK_SWIM } from '../creatures/physiology';
 import type { World } from '../world/World';
 import type { WaterMap } from '../world/water';
 import type { Plants } from '../ecology/plants';
@@ -24,12 +24,17 @@ const W_HUNGER = T.wHunger;
 const W_THIRST = T.wThirst;
 const W_MATE = T.wMate;
 const W_EXPLORE = T.wExplore;
+const W_COMFORT = T.wComfort;
 const CONTINUE_BONUS = 0.08;
 const FOOD_SAMPLES = 7;
 /** Reusable neighbour buffer (at most this many candidates are considered). */
 const NEAR = new Int32Array(256);
 /** Walking pace (fraction of top speed) for each action. */
-const PACE = [0, 0.6, 0.85, 0.8, 0.55];
+const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7];
+/** Directions tried when looking for a more comfortable temperature. */
+const COMFORT_DIRS = 6;
+/** Mates are found by calls and scent, which carry further than sight. */
+export const MATE_CALL_RANGE = 2.5;
 
 export interface BehaviorContext {
   store: CreatureStore;
@@ -40,9 +45,12 @@ export interface BehaviorContext {
   rng: Rng;
 }
 
+/** Fraction of a full energy reserve a creature needs before it will breed. */
+export const BREED_RESERVE = 0.4;
+
 /** Is this creature ready and able to breed right now? */
 export function isWilling(s: CreatureStore, slot: number): boolean {
-  return s.matingCooldown[slot] === 0 && isMature(s, slot) && s.energy[slot] >= 0.5 * maxReserve(s, slot) && s.hydration[slot] > 0.3;
+  return s.matingCooldown[slot] === 0 && isMature(s, slot) && s.energy[slot] >= BREED_RESERVE * maxReserve(s, slot) && s.hydration[slot] > 0.3;
 }
 
 function passable(ctx: BehaviorContext, x: number, y: number, swim: number): boolean {
@@ -69,7 +77,8 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   const wt = s.traits[tb + W_THIRST];
   const wm = s.traits[tb + W_MATE];
   const we = s.traits[tb + W_EXPLORE];
-  const wsum = wh + wt + wm + we + 1e-6;
+  const wc = s.traits[tb + W_COMFORT];
+  const wsum = wh + wt + wm + we + wc + 1e-6;
 
   // ---- needs ----
   const maxE = maxReserve(s, slot);
@@ -78,9 +87,9 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   const bored = Math.min(1, 0.25 + s.boredom[slot] / 200);
 
   // ---- food: look at a few spots within sensory range ----
-  const plant = ctx.plants.biomass;
+  const plants = ctx.plants;
   let foodCell = here;
-  let foodScore = plant[here];
+  let foodScore = plants.edible(here);
   for (let k = 0; k < FOOD_SAMPLES; k++) {
     // a random point in the square around the creature, kept if it lies inside the sensing circle
     const ox = (rng.next() * 2 - 1) * R;
@@ -92,13 +101,13 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     const fy = y + oy;
     if (!passable(ctx, fx, fy, swim)) continue;
     const c = w.cellIndex(fx, fy);
-    const sc = plant[c] / (1 + d / (0.5 * R)) / Math.sqrt(terrainCost(w.biome[c], swim));
+    const sc = plants.edible(c) / (1 + d / (0.5 * R)) / Math.sqrt(terrainCost(w.biome[c], swim));
     if (sc > foodScore) {
       foodScore = sc;
       foodCell = c;
     }
   }
-  const foodFeasible = Math.min(1, plant[foodCell] / 5);
+  const foodFeasible = Math.min(1, plants.edible(foodCell) / 5);
 
   // ---- water: sensed if within range, else remembered ----
   const canSalt = swim >= SALT_DRINK_SWIM;
@@ -109,12 +118,35 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   if (waterCell < 0) waterCell = s.waterMemory[slot];
   const waterKnown = waterCell >= 0 ? 1 : 0.3;
 
+  // ---- temperature: how uncomfortable here, and is anywhere nearby better? ----
+  const sun = sunFactor(w);
+  const stressHere = thermalStress(s, slot, feltTemperature(s, slot, w.temperature(here), sun));
+  let comfortX = x;
+  let comfortY = y;
+  let comfortGain = 0;
+  if (stressHere > 0.5) {
+    const a0 = rng.next() * Math.PI * 2;
+    for (let k = 0; k < COMFORT_DIRS; k++) {
+      const a = a0 + (k / COMFORT_DIRS) * Math.PI * 2;
+      const cx = x + Math.cos(a) * R;
+      const cy = y + Math.sin(a) * R;
+      if (!passable(ctx, cx, cy, swim)) continue;
+      const st = thermalStress(s, slot, feltTemperature(s, slot, w.temperature(w.cellIndex(cx, cy)), sun));
+      if (stressHere - st > comfortGain) {
+        comfortGain = stressHere - st;
+        comfortX = cx;
+        comfortY = cy;
+      }
+    }
+  }
+
   // ---- mate: nearest willing adult within range ----
   let mate = -1;
   const willing = s.willing[slot] === 1;
   if (willing) {
-    let best = R * R;
-    const n = ctx.hash.query(x, y, R, NEAR);
+    const callRange = R * MATE_CALL_RANGE;
+    let best = callRange * callRange;
+    const n = ctx.hash.query(x, y, callRange, NEAR);
     for (let k = 0; k < n; k++) {
       const o = NEAR[k];
       if (o === slot || !s.willing[o] || !s.alive[o]) continue;
@@ -136,6 +168,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   sc[o + Action.Drink] = (wt / wsum) * Math.pow(thirst, 1.2) * 4 * waterKnown;
   sc[o + Action.SeekMate] = willing ? (wm / wsum) * 2.2 * (mate >= 0 ? 1 : 0.5) : 0;
   sc[o + Action.Explore] = (we / wsum) * bored;
+  sc[o + Action.SeekComfort] = (wc / wsum) * Math.min(1, stressHere / 8) * 4 * (comfortGain > 0.5 ? 1 : 0.1);
   const cur = s.action[slot];
   let bestA = Action.Rest;
   let bestS = -1;
@@ -169,10 +202,19 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     case Action.Explore:
       wander(ctx, slot, R);
       break;
+    case Action.SeekComfort:
+      s.tx[slot] = comfortX;
+      s.ty[slot] = comfortY;
+      break;
     default:
       s.tx[slot] = x;
       s.ty[slot] = y;
   }
+}
+
+/** 0 at night, up to 1 in the warmest part of the day. */
+export function sunFactor(w: World): number {
+  return w.dayNight > 0 ? w.dayNight / 3 : 0;
 }
 
 function setCellTarget(s: CreatureStore, w: World, slot: number, cell: number, rng: Rng): void {
