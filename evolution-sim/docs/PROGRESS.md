@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (f), UI, graphs and phylogeny: verification in progress** (2026-11-29).
+**Milestone (f), UI, graphs and phylogeny: DONE** (2026-11-29). Full `npm run check`: all 19 checks passed. The browser check passed 34 of 34. Speed: 545 ticks/s at about 2,200 creatures (27x).
 
 **Milestone (e), procedural creature bodies: DONE** (2026-11-29). `npm run check`: all 18 checks pass. The browser check is 30 of 30. Creature bodies cost 1.7 ms of JavaScript per frame for about 1,000 creatures, in 11 draw calls.
 
@@ -19,6 +19,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | c: selection and species | `d66999f` | `git checkout d66999f` |
 | d: full ecology and predation | `420fba1` | `git checkout 420fba1` |
 | e: creature bodies | `e8773bf` | `git checkout e8773bf` |
+| f: analysis, family tree, graphs | `cba3812` | `git checkout cba3812` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
