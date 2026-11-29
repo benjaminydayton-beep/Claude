@@ -2,11 +2,11 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (c), selection and species.**
-> - Plant-eaters have diploid genomes and evolve temperature preference, tolerance and insulation under real temperature stress.
-> - Species are detected automatically by clustering genomes, named, and recorded with their ancestors.
-> - Speciation, extinction and spread into new biomes appear in the event log.
-> - Predators, camouflage and the rest of the ecology arrive in milestone (d).
+> **Current stage: milestone (d), full ecology and predation.**
+> - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
+> - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
+> - Carcasses are scavenged and rot into the soil.
+> - Detailed creature bodies arrive in milestone (e).
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -47,7 +47,7 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 
 | Command | What it does |
 |---|---|
-| `npm run check` | Runs **every** check (type check, all tests, benchmark, browser visual check) and prints a plain-English pass/fail summary |
+| `npm run check` | Runs **every** check (type check, all tests, benchmark, browser visual check) and prints a plain-English pass/fail summary. **Takes about an hour**: the predation evolution test runs six 60-day simulations |
 | `npm test` | Just the automated tests |
 | `npm run bench` | Just the speed benchmark |
 | `npm run visual` | Just the browser check (needs Playwright; screenshots go to `e2e/screenshots/`) |
@@ -99,6 +99,14 @@ bench/  e2e/  scripts/check.ts
   - Outside its comfortable range (preferred temperature ± tolerance), every degree costs energy, and severe stress costs health.
   - Creatures can move somewhere more comfortable, driven by their own comfort gene.
   - Nothing says which temperature is "right": cold and hot regions evolve apart because the better-suited breed more. A test checks this every time.
+- **Food chain.**
+  - Diet runs from plant-eater to meat-eater. Each end digests its own food well and the other badly.
+  - Dead animals become carcasses that can be eaten, then rot and enrich the soil.
+- **Hunting.**
+  - Hunters spot prey from a distance that shrinks with the prey's camouflage (colour vs the local plants and ground) and with vegetation cover. They pick the most conspicuous animal.
+  - Hunters sprint during a chase; prey that are faster get away.
+  - Most attacks fail. Herds spread the risk, armour and toxins resist and hurt the attacker, and crowded hunters get in each other's way.
+  - Prey flee from hunting predators, and alarm spreads through a herd.
 - **Species.**
   - Every 15 sim-seconds, each species' genomes are split into two groups (2-means clustering).
   - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.
