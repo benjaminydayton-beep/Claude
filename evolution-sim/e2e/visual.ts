@@ -382,7 +382,7 @@ export async function runVisual(): Promise<VisualReport> {
       const row = document.querySelector<HTMLElement>('#species-list [data-sid]');
       return row ? Number(row.dataset.sid) : 0;
     });
-    await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'invasive', fromSpecies: sp, x: x + 15, y: z - 15, count: 10 });
+    await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'invasive', fromSpecies: sp, x, y: z, count: 10 });
     const inv = await waitResult();
     if (!inv?.ok) failed.push(`Invasive species: ${inv?.message ?? 'no answer'}`);
     check('Every other tool works once (land, water, life, food, climate, all world events)', failed.length === 0, failed.join(' | ') || `${tries.length + 1} tools`);
