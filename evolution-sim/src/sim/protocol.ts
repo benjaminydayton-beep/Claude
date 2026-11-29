@@ -48,6 +48,12 @@ export interface CreatureReport {
   stress: number;
   /** Energy spent on temperature stress, eu per second. */
   stressCost: number;
+  /** Share of plant / meat energy it absorbs (from its diet gene). */
+  effPlant: number;
+  effMeat: number;
+  fear: number;
+  /** How hard it is to spot here (camouflage + cover), 0..1. */
+  hidden: number;
   speciesId: number;
   speciesName: string;
 }
@@ -97,6 +103,11 @@ export interface PopulationSummary {
   /** Species alive now. */
   species: number;
   inviable: number;
+  attacks: number;
+  kills: number;
+  corpses: number;
+  /** Creatures whose diet is mostly meat (diet > 0.5). */
+  meatEaters: number;
   births: number;
   deaths: number[];
   maxGeneration: number;
@@ -124,6 +135,7 @@ export interface FieldsMessage {
   moisture: Float32Array;
   plant: Float32Array;
   capacity: Float32Array;
+  soil: Float32Array;
 }
 
 export interface FrameMessage {
@@ -145,6 +157,8 @@ export interface FrameMessage {
   /** Creatures: RENDER_STRIDE floats each (see Simulation.renderBuffer). */
   creatures: Float32Array;
   creatureCount: number;
+  /** Corpses: [x, y, energy] triples. */
+  corpses: Float32Array;
   population: PopulationSummary;
 }
 

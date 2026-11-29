@@ -17,15 +17,17 @@ export interface LedgerTotals {
   digestionLoss: number;
   /** Creature energy burned: basal metabolism, trait upkeep, movement. */
   metabolism: number;
-  /** Energy in bodies at death (becomes corpses in milestone d; until then it decays at once). */
+  /** Energy of young that were never born (hybrids that were not viable). */
   deathLoss: number;
+  /** Corpse energy lost to rotting (the rest of a corpse is eaten or still lying there). */
+  decay: number;
   /** Energy added by player tools (and the founding population). */
   playerAdded: number;
   /** Energy removed by player tools. */
   playerRemoved: number;
 }
 
-const KEYS: (keyof LedgerTotals)[] = ['initial', 'sunlightIn', 'plantDieoff', 'digestionLoss', 'metabolism', 'deathLoss', 'playerAdded', 'playerRemoved'];
+const KEYS: (keyof LedgerTotals)[] = ['initial', 'sunlightIn', 'plantDieoff', 'digestionLoss', 'metabolism', 'deathLoss', 'decay', 'playerAdded', 'playerRemoved'];
 
 export class EnergyLedger implements LedgerTotals {
   initial = 0;
@@ -34,12 +36,16 @@ export class EnergyLedger implements LedgerTotals {
   digestionLoss = 0;
   metabolism = 0;
   deathLoss = 0;
+  decay = 0;
   playerAdded = 0;
   playerRemoved = 0;
 
   /** What the stock should be if nothing was created or destroyed off the books. */
   expectedStock(): number {
-    return this.initial + this.sunlightIn + this.playerAdded - this.plantDieoff - this.digestionLoss - this.metabolism - this.deathLoss - this.playerRemoved;
+    return (
+      this.initial + this.sunlightIn + this.playerAdded -
+      this.plantDieoff - this.digestionLoss - this.metabolism - this.deathLoss - this.decay - this.playerRemoved
+    );
   }
 
   totals(): LedgerTotals {

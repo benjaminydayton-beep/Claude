@@ -12,9 +12,16 @@ export const enum Action {
   SeekMate = 3,
   Explore = 4,
   SeekComfort = 5,
+  Scavenge = 6,
+  Hunt = 7,
+  Flee = 8,
+  Herd = 9,
 }
-export const ACTION_LABELS = ['Resting', 'Grazing', 'Going to drink', 'Looking for a mate', 'Exploring', 'Seeking a better temperature'];
-export const ACTION_COUNT = 6;
+export const ACTION_LABELS = [
+  'Resting', 'Grazing', 'Going to drink', 'Looking for a mate', 'Exploring', 'Seeking a better temperature',
+  'Eating a carcass', 'Hunting', 'Fleeing', 'Staying with the herd',
+];
+export const ACTION_COUNT = 10;
 
 export const enum DeathCause {
   Starved = 0,
@@ -22,9 +29,10 @@ export const enum DeathCause {
   OldAge = 2,
   Drowned = 3,
   Exposure = 4,
+  Killed = 5,
 }
-export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned', 'died of heat or cold'];
-export const DEATH_CAUSES = 5;
+export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned', 'died of heat or cold', 'killed by predators'];
+export const DEATH_CAUSES = 6;
 
 type ArrayCtor = Float64ArrayConstructor | Float32ArrayConstructor | Int32ArrayConstructor | Uint32ArrayConstructor | Uint8ArrayConstructor | Uint16ArrayConstructor;
 
@@ -79,6 +87,22 @@ const FIELDS = {
    *  (both refreshed on the decision schedule). */
   stress: [Float32Array, 1],
   stressCost: [Float32Array, 1],
+  /** Fraction of food energy absorbed from plants and from meat (fixed at birth by the diet gene). */
+  effPlant: [Float32Array, 1],
+  effMeat: [Float32Array, 1],
+  /** Colour in OKLab (fixed at birth), for camouflage. */
+  lab: [Float32Array, 3],
+  /** Attack strength and resistance (refreshed with the body caches). */
+  attack: [Float32Array, 1],
+  resist: [Float32Array, 1],
+  /** Ticks until it can attack again. */
+  attackCooldown: [Uint16Array, 1],
+  /** Corpse being eaten (Scavenge) or -1. */
+  corpse: [Int32Array, 1],
+  /** Ticks since it was last attacked (0 = never / long ago); used for the cause of death and fear. */
+  attackedAgo: [Uint16Array, 1],
+  /** Current fear level 0..1 (for alarm calls and the inspector). */
+  fear: [Float32Array, 1],
   genome: [Float32Array, GENE_COUNT * 2],
   traits: [Float32Array, TRAIT_COUNT],
 } as const satisfies Record<string, readonly [ArrayCtor, number]>;
@@ -126,6 +150,15 @@ export class CreatureStore {
   species!: Int32Array;
   stress!: Float32Array;
   stressCost!: Float32Array;
+  effPlant!: Float32Array;
+  effMeat!: Float32Array;
+  lab!: Float32Array;
+  attack!: Float32Array;
+  resist!: Float32Array;
+  attackCooldown!: Uint16Array;
+  corpse!: Int32Array;
+  attackedAgo!: Uint16Array;
+  fear!: Float32Array;
   genome!: Float32Array;
   traits!: Float32Array;
 
@@ -164,6 +197,7 @@ export class CreatureStore {
     this.id[slot] = this.nextId++;
     this.target[slot] = -1;
     this.waterMemory[slot] = -1;
+    this.corpse[slot] = -1;
     this.count++;
     return slot;
   }

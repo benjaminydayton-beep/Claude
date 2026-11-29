@@ -1,5 +1,5 @@
 import type { Rng } from '../core/rng';
-import { GENE_COUNT, TRAIT_COUNT, T, expressTraits } from '../traits/traits';
+import { GENE_COUNT, GENE_INDEX, TRAITS, TRAIT_COUNT, T, expressTraits } from '../traits/traits';
 import type { CreatureStore } from '../creatures/store';
 
 /**
@@ -125,4 +125,26 @@ export function geneticDistance(store: CreatureStore, a: number, b: number): num
     sum += d * d;
   }
   return Math.sqrt(sum / GENE_COUNT) / (FOUNDER_SD / Math.SQRT2);
+}
+
+/**
+ * A founder template: gene values that make a founder express the given trait values (all other
+ * traits stay at their founder defaults). Each target is reached through one of the trait's own
+ * genes that affects no other trait, so templates never shift unrelated traits.
+ * Used by tests (e.g. to place predators deliberately) and by the player's spawn tools.
+ */
+export function templateFor(targets: Partial<Record<string, number>>): Float32Array {
+  const genes = new Float32Array(GENE_COUNT);
+  for (const [key, value] of Object.entries(targets)) {
+    if (value === undefined) continue;
+    const def = TRAITS.find((t) => t.key === key);
+    if (!def) throw new Error(`unknown trait ${key}`);
+    const own = def.genes.find((g) => TRAITS.filter((t) => t.genes.some((x) => x.gene === g.gene)).length === 1);
+    if (!own) throw new Error(`trait ${key} has no gene of its own`);
+    const clamp = Math.min(0.999, Math.max(0.001, (value - def.min) / (def.max - def.min)));
+    const founderF = (def.founder - def.min) / (def.max - def.min);
+    const needed = Math.log(clamp / (1 - clamp)) - Math.log(founderF / (1 - founderF));
+    genes[GENE_INDEX[own.gene]] = needed / own.weight;
+  }
+  return genes;
 }

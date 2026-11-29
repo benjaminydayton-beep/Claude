@@ -1,5 +1,6 @@
 import { B, BIOMES as BIOMES_ } from '../world/biomes';
 import { TRAITS, TRAIT_COUNT as TC, T } from '../traits/traits';
+import { hslToOklab } from '../ecology/camouflage';
 import type { CreatureStore } from './store';
 
 // trait indices copied into local constants: these functions run thousands of times per tick
@@ -7,6 +8,11 @@ const SIZE = T.size;
 const SPEED = T.speed;
 const METAB = T.metabolism;
 const T_OPT = T.thermalOpt;
+const DIET = T.diet;
+const AGGRESSION = T.aggression;
+const DEFENSE = T.defense;
+const HUE = T.hue;
+const SATURATION = T.saturation;
 const T_BREADTH = T.thermalBreadth;
 const INSULATION = T.insulation;
 const LIGHTNESS = T.lightness;
@@ -26,8 +32,22 @@ export const ENERGY_PER_KG = 100;
 export const RESERVE_PER_KG = 60;
 /** Plant food a 1 kg, metabolism-1 creature can bite per second, eu. */
 export const BITE_RATE = 4;
-/** Fraction of plant energy a plant-eater absorbs (the rest is lost as heat/waste). */
-export const PLANT_EFFICIENCY = 0.6;
+/** Meat is denser than leaves and grass (roughly 3–5× the energy per mouthful in real animals): bites of meat deliver this many times more energy per second. */
+export const MEAT_BITE = 4;
+/**
+ * Digestion. A pure plant-eater (diet 0) absorbs 62 % of plant energy; a pure meat-eater (diet 1)
+ * absorbs 85 % of meat energy. Meat digestion rises early (even mostly-plant-eaters get something
+ * from a carcass, like real opportunists), while plant digestion collapses for committed
+ * meat-eaters. Specialists still beat generalists at their own food.
+ */
+export const PLANT_EFF_MAX = 0.62;
+export const MEAT_EFF_MAX = 0.85;
+export function plantEfficiency(diet: number): number {
+  return PLANT_EFF_MAX * Math.pow(1 - diet, 1.6);
+}
+export function meatEfficiency(diet: number): number {
+  return MEAT_EFF_MAX * Math.pow(diet, 0.8);
+}
 /** Base top speed, m/s, at speed trait 1. */
 export const BASE_SPEED = 2.5;
 /** Movement energy: eu per second per kg per (m/s)². */
@@ -75,8 +95,11 @@ export function terrainCost(b: number, swim: number): number {
 
 /** Top speed in m/s on terrain with the given cost multiplier. */
 export function topSpeed(s: CreatureStore, slot: number, cost: number): number {
-  const met = s.traits[slot * TRAIT_COUNT + METAB];
-  return (BASE_SPEED * s.traits[slot * TRAIT_COUNT + SPEED] * (0.85 + 0.15 * Math.sqrt(met))) / Math.sqrt(cost);
+  const tb = slot * TRAIT_COUNT;
+  const met = s.traits[tb + METAB];
+  // armour slows you down
+  const armour = 1 - 0.25 * s.traits[tb + DEFENSE];
+  return (BASE_SPEED * s.traits[tb + SPEED] * (0.85 + 0.15 * Math.sqrt(met)) * armour) / Math.sqrt(cost);
 }
 
 /** Per-trait upkeep in eu/s for a creature, written into out (indexed like TRAITS). Returns the total. */
@@ -107,6 +130,20 @@ export function refreshBody(s: CreatureStore, slot: number, force = false): void
   s.cachedMass[slot] = m;
   s.upkeepRate[slot] = upkeep(s, slot);
   s.biteRate[slot] = biteRate(s, slot);
+  const tb = slot * TRAIT_COUNT;
+  const mm = Math.pow(Math.max(0.05, m), 0.7);
+  s.attack[slot] = mm * (0.3 + s.traits[tb + AGGRESSION]) * (0.4 + s.traits[tb + DIET]);
+  s.resist[slot] = mm * (0.3 + 0.8 * s.traits[tb + DEFENSE]);
+  if (force) {
+    // fixed for life: digestion and colour
+    const d = s.traits[tb + DIET];
+    s.effPlant[slot] = plantEfficiency(d);
+    s.effMeat[slot] = meatEfficiency(d);
+    const lab = hslToOklab(s.traits[tb + HUE], s.traits[tb + SATURATION], s.traits[tb + LIGHTNESS]);
+    s.lab[slot * 3] = lab[0];
+    s.lab[slot * 3 + 1] = lab[1];
+    s.lab[slot * 3 + 2] = lab[2];
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

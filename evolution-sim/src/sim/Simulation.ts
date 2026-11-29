@@ -7,6 +7,8 @@ import { Climate } from './world/climate';
 import { WaterMap } from './world/water';
 import { BIOMES } from './world/biomes';
 import { Plants } from './ecology/plants';
+import { Corpses } from './ecology/corpses';
+import { templateFor } from './genetics/genetics';
 import { Population } from './creatures/population';
 import { ACTION_COUNT, ACTION_LABELS } from './creatures/store';
 import { currentMass, maxReserve, upkeep, adultMass, isMature } from './creatures/physiology';
@@ -14,7 +16,7 @@ import { TRAITS, TRAIT_COUNT, GENE_NAMES, GENE_COUNT, T } from './traits/traits'
 import { StatsHistory, SAMPLE_INTERVAL } from './stats/stats';
 import { SpeciesTracker, CHECK_INTERVAL } from './species/species';
 import { feltTemperature, thermalStress } from './creatures/physiology';
-import { sunFactor } from './behavior/behavior';
+import { sunFactor, hiddenness } from './behavior/behavior';
 import { RENDER_STRIDE, type CreatureReport, type SpeciesSummary, type LogEntrySummary } from './protocol';
 export { RENDER_STRIDE };
 
@@ -25,6 +27,8 @@ export interface SimConfig {
   yearDays?: number;
   /** Founding plant-eaters placed at world creation (default 400, in groups of 40). */
   founders?: number;
+  /** Optional trait values for the world's founders (tests and experiments); default = base template. */
+  founderTraits?: Partial<Record<string, number>>;
   /**
    * Optional: reshape the generated world before anything else happens (used by tests to build
    * controlled worlds, e.g. a cold half and a hot half). Edits terrain and base climate only.
@@ -43,12 +47,14 @@ const FOUNDER_GROUP = 40;
  * Same config + same sequence of step() calls = identical state (checked by hash()).
  */
 export class Simulation {
-  readonly cfg: Required<Omit<SimConfig, 'editWorld'>>;
+  readonly cfg: Required<Omit<SimConfig, 'editWorld' | 'founderTraits'>>;
+  private founderTemplate?: Float32Array;
   tick = 0;
   readonly world: World;
   readonly climate: Climate;
   readonly water: WaterMap;
   readonly plants: Plants;
+  readonly corpses: Corpses;
   readonly population: Population;
   readonly ledger = new EnergyLedger();
   readonly stats = new StatsHistory();
@@ -64,6 +70,7 @@ export class Simulation {
 
   constructor(cfg: SimConfig) {
     this.cfg = { seed: cfg.seed >>> 0, size: cfg.size ?? 128, yearDays: cfg.yearDays ?? DEFAULT_YEAR_DAYS, founders: cfg.founders ?? 400 };
+    this.founderTemplate = cfg.founderTraits ? templateFor(cfg.founderTraits) : undefined;
     this.rng = new Rng(this.cfg.seed);
     this.climateRng = this.rng.fork('climate');
     this.behaviorRng = this.rng.fork('behavior');
@@ -78,7 +85,8 @@ export class Simulation {
     this.world.reclassify(this.climate);
     this.water = new WaterMap(this.world);
     this.plants = new Plants(this.world);
-    this.population = new Population(this.world, this.water, this.plants, this.behaviorRng, this.geneticsRng, this.mortalityRng);
+    this.corpses = new Corpses(this.world);
+    this.population = new Population(this.world, this.water, this.plants, this.corpses, this.behaviorRng, this.geneticsRng, this.mortalityRng);
     this.ledger.initial = this.plants.initialise(0.7);
     this.ledger.initial += this.placeFounders(this.cfg.founders);
     this.species.update(this.population.store, this.world, 0);
@@ -100,7 +108,7 @@ export class Simulation {
     while (left > 0 && good.length > 0) {
       const c = good[this.spawnRng.int(good.length)];
       const n = Math.min(FOUNDER_GROUP, left);
-      energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick, root);
+      energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick, root, this.founderTemplate);
       left -= n;
     }
     return energy;
@@ -109,12 +117,15 @@ export class Simulation {
   /**
    * Spawn a founder group (base template) at a point. By default it is a new lineage with its own
    * species record; pass `speciesId` to add the group to an existing species instead (tests use
-   * this to start two separated populations as one species). Booked as player-added energy.
+   * this to start two separated populations as one species). `traits` optionally sets founder trait
+   * values through a gene template (e.g. { diet: 0.9 } for a group of meat-eaters).
+   * Booked as player-added energy.
    * Returns the species id.
    */
-  spawn(x: number, y: number, count: number, speciesId?: number): number {
+  spawn(x: number, y: number, count: number, speciesId?: number, traits?: Partial<Record<string, number>>): number {
     const id = speciesId ?? this.species.newRoot(this.tick, x, y);
-    this.ledger.playerAdded += this.population.spawnFounders(x, y, count, this.spawnRng, this.tick, id);
+    const template = traits ? templateFor(traits) : undefined;
+    this.ledger.playerAdded += this.population.spawnFounders(x, y, count, this.spawnRng, this.tick, id, template);
     return id;
   }
 
@@ -141,6 +152,7 @@ export class Simulation {
       }
     }
     this.plants.step(t, this.ledger);
+    this.corpses.step(this.ledger, this.plants);
     this.population.step(t, this.ledger);
     if (t % CHECK_INTERVAL === 0) this.species.update(this.population.store, w, t);
     if (t % SAMPLE_INTERVAL === 0) this.recordStats();
@@ -154,9 +166,9 @@ export class Simulation {
     return calendar(this.tick, this.cfg.yearDays);
   }
 
-  /** Total energy currently held in the world: plants + living creatures. */
+  /** Total energy currently held in the world: plants + living creatures + corpses. */
   energyStock(): number {
-    return this.plants.total() + this.population.energyStock();
+    return this.plants.total() + this.population.energyStock() + this.corpses.total();
   }
 
   /** Difference between the actual stock and what the ledger says it should be. Should be ~0. */
@@ -231,9 +243,36 @@ export class Simulation {
       comfortHigh: s.trait(i, T.thermalOpt) + s.trait(i, T.thermalBreadth),
       stress: thermalStress(s, i, felt),
       stressCost: s.stressCost[i],
+      effPlant: s.effPlant[i],
+      effMeat: s.effMeat[i],
+      fear: s.fear[i],
+      hidden: hiddenness(s, w, i),
       speciesId: s.species[i],
       speciesName: this.species.get(s.species[i])?.name ?? 'unknown',
     };
+  }
+
+  /** Corpse positions and energy for the renderer: [x, y, energy] triples. */
+  corpseBuffer(): Float32Array {
+    const c = this.corpses;
+    const out = new Float32Array(c.count * 3);
+    let n = 0;
+    for (let i = 0; i < c.end && n < c.count; i++) {
+      if (!c.alive[i]) continue;
+      out[n * 3] = c.x[i];
+      out[n * 3 + 1] = c.y[i];
+      out[n * 3 + 2] = c.energy[i];
+      n++;
+    }
+    return out;
+  }
+
+  /** Creatures whose diet is mostly meat. */
+  meatEaterCount(): number {
+    const s = this.population.store;
+    let n = 0;
+    for (let i = 0; i < s.end; i++) if (s.alive[i] && s.trait(i, T.diet) > 0.5) n++;
+    return n;
   }
 
   /** Species list for the UI (living first, then extinct, newest first within each). */
@@ -268,7 +307,8 @@ export class Simulation {
     h.array(this.rng.getState()).array(this.climateRng.getState()).array(this.behaviorRng.getState()).array(this.geneticsRng.getState()).array(this.spawnRng.getState()).array(this.mortalityRng.getState());
     h.array(this.climate.serializeState());
     h.array(this.world.elevation).array(this.world.seasonTemp).array(this.world.moisture).array(this.world.biome);
-    h.array(this.plants.biomass).array(this.plants.capacity);
+    h.array(this.plants.biomass).array(this.plants.capacity).array(this.plants.soil);
+    h.array(this.corpses.energy).array(this.corpses.x).array(this.corpses.y);
     for (const a of this.population.store.arrays()) h.array(a);
     h.number(this.species.records.length).number(this.species.log.length);
     for (const r of this.species.records) h.number(r.population).array(r.centroid);
@@ -295,3 +335,4 @@ export function hslToPacked(h: number, sat: number, l: number): number {
   const to255 = (v: number): number => Math.max(0, Math.min(255, Math.round((v + m) * 255)));
   return (to255(r) << 16) | (to255(g) << 8) | to255(b);
 }
+

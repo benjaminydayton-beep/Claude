@@ -25,18 +25,29 @@ export const PLANT_UPDATE_STRIDE = 4;
 export const GRAZING_REFUGE = 0.15;
 const SEED_RAIN = 0.002; // fraction of K per second
 const DIEBACK = 0.05; // fraction of excess per second
+const SOIL_RELAX = 0.003; // per second: rich soil fades back to normal over a few days
+
+export function soilFactor(soil: number): number {
+  return 0.85 + 0.15 * Math.min(4, Math.max(0, soil));
+}
 
 export class Plants {
   /** Biomass per cell, eu. Float64 so the energy ledger balances exactly. */
   readonly biomass: Float64Array;
   /** Current capacity per cell, eu (kept for display and for growth). */
   readonly capacity: Float32Array;
+  /**
+   * Soil fertility per cell (1 = normal). Rotting corpses raise it; it slowly returns to normal.
+   * Growth is multiplied by soilFactor(): 0.85 at bare soil, 1 at normal, up to 1.45 when rich.
+   */
+  readonly soil: Float32Array;
   private world: World;
 
   constructor(world: World) {
     this.world = world;
     this.biomass = new Float64Array(world.cells);
     this.capacity = new Float32Array(world.cells);
+    this.soil = new Float32Array(world.cells).fill(1);
   }
 
   /** Fill every cell to a fraction of its capacity at world creation. Returns energy added. */
@@ -73,7 +84,7 @@ export class Plants {
         let next: number;
         if (P <= K) {
           if (K <= 0) continue;
-          const r = BIOMES[w.biome[c]].regrowth * temperatureFactor(w.seasonTemp[c]);
+          const r = BIOMES[w.biome[c]].regrowth * temperatureFactor(w.seasonTemp[c]) * soilFactor(this.soil[c]);
           const room = 1 - P / K;
           next = P + (r * P * room + SEED_RAIN * K * room * (r > 0 ? 1 : 0)) * dt;
           if (next > K) next = K;
@@ -81,6 +92,8 @@ export class Plants {
           next = P - DIEBACK * (P - K) * dt;
           if (next < K) next = K;
         }
+        // fertility slowly returns to normal (nutrients leach away or get locked up)
+        this.soil[c] += (1 - this.soil[c]) * SOIL_RELAX * dt;
         // book the exact stored change so the ledger balances to the last bit
         const delta = next - P;
         this.biomass[c] = next;

@@ -4,6 +4,7 @@ import { TerrainMesh, WATER_LEVEL } from './terrain';
 import { WaterMesh } from './water';
 import { PlantProps } from './plants';
 import { CreatureLayer } from './creatures';
+import { CorpseLayer } from './corpses';
 import type { OverlayMode, CellFields } from './colors';
 import type { WorldMessage } from '../sim/protocol';
 
@@ -21,6 +22,7 @@ export class Renderer {
   private water: WaterMesh | null = null;
   private plants: PlantProps | null = null;
   readonly creatures = new CreatureLayer();
+  readonly corpses = new CorpseLayer();
   /** When set, the camera keeps the selected creature in view. */
   follow = false;
   private sun = new THREE.DirectionalLight(0xfff1dd, 2.2);
@@ -52,7 +54,7 @@ export class Renderer {
     this.controls.screenSpacePanning = false;
     this.controls.listenToKeyEvents(window);
     this.controls.keyPanSpeed = 25;
-    this.scene.add(this.sun, this.sun.target, this.hemi, this.creatures.group);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.creatures.group, this.corpses.mesh);
     this.scene.fog = new THREE.Fog(SKY_DAY.getHex(), 400, 1100);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -66,6 +68,7 @@ export class Renderer {
     this.plants = new PlantProps(this.terrain);
     this.scene.add(this.terrain.mesh, this.water.mesh, this.plants.group);
     this.creatures.setTerrain(this.terrain);
+    this.corpses.setTerrain(this.terrain);
     this.follow = false;
     this.fields = null;
     this.propsBiomeVersion = -1;

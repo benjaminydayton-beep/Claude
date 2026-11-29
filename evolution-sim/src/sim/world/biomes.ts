@@ -22,6 +22,8 @@ export interface BiomeDef {
   color: number;
   /** Colours a creature could match for camouflage (sRGB hex). */
   palette: number[];
+  /** Vegetation cover 0..1: hides animals, so predators spot prey from less far away. */
+  cover: number;
   /** Short plain-English description for the UI. */
   blurb: string;
 }
@@ -42,57 +44,57 @@ export const B = {
 
 export const BIOMES: BiomeDef[] = [
   {
-    id: B.TUNDRA, key: 'tundra', name: 'Tundra', capacity: 15, regrowth: 0.010, moveCost: 1.3,
+    id: B.TUNDRA, key: 'tundra', name: 'Tundra', capacity: 15, regrowth: 0.010, moveCost: 1.3, cover: 0.05,
     water: false, barrier: false, color: 0xc9d3cf, palette: [0xe8eeee, 0x9aa79a, 0x6f7d78],
     blurb: 'Frozen, windswept plains. Very little food grows here.',
   },
   {
-    id: B.BOREAL, key: 'boreal', name: 'Boreal forest', capacity: 40, regrowth: 0.012, moveCost: 1.4,
+    id: B.BOREAL, key: 'boreal', name: 'Boreal forest', capacity: 40, regrowth: 0.012, moveCost: 1.4, cover: 0.4,
     water: false, barrier: false, color: 0x3f6148, palette: [0x2f4f3a, 0x4a6b4f, 0x6b5a43],
     blurb: 'Cold conifer forest. Long winters, modest food.',
   },
   {
-    id: B.TEMPERATE, key: 'temperate', name: 'Temperate forest', capacity: 70, regrowth: 0.018, moveCost: 1.3,
+    id: B.TEMPERATE, key: 'temperate', name: 'Temperate forest', capacity: 70, regrowth: 0.018, moveCost: 1.3, cover: 0.35,
     water: false, barrier: false, color: 0x5b8a3c, palette: [0x4f7a3a, 0x6f9a4a, 0x5a4630],
     blurb: 'Mild broadleaf woodland with clear seasons.',
   },
   {
-    id: B.GRASSLAND, key: 'grassland', name: 'Grassland', capacity: 60, regrowth: 0.030, moveCost: 1.0,
+    id: B.GRASSLAND, key: 'grassland', name: 'Grassland', capacity: 60, regrowth: 0.030, moveCost: 1.0, cover: 0.1,
     water: false, barrier: false, color: 0xa9b65a, palette: [0xa7b555, 0xc2c46b, 0x8a9a45],
     blurb: 'Open plains. Grass regrows quickly; easy to travel, nowhere to hide.',
   },
   {
-    id: B.DESERT, key: 'desert', name: 'Desert', capacity: 8, regrowth: 0.006, moveCost: 1.2,
+    id: B.DESERT, key: 'desert', name: 'Desert', capacity: 8, regrowth: 0.006, moveCost: 1.2, cover: 0,
     water: false, barrier: false, color: 0xdcc282, palette: [0xd9c07a, 0xc9a35f, 0xe6d3a0],
     blurb: 'Hot and dry. Scarce food and almost no water.',
   },
   {
-    id: B.RAINFOREST, key: 'rainforest', name: 'Rainforest', capacity: 100, regrowth: 0.028, moveCost: 1.6,
+    id: B.RAINFOREST, key: 'rainforest', name: 'Rainforest', capacity: 100, regrowth: 0.028, moveCost: 1.6, cover: 0.55,
     water: false, barrier: false, color: 0x2d6b34, palette: [0x1f5a2a, 0x2e7a35, 0x3d4a22],
     blurb: 'Hot, wet and dense. The most food anywhere, but slow going.',
   },
   {
-    id: B.WETLAND, key: 'wetland', name: 'Wetland', capacity: 80, regrowth: 0.025, moveCost: 1.8,
+    id: B.WETLAND, key: 'wetland', name: 'Wetland', capacity: 80, regrowth: 0.025, moveCost: 1.8, cover: 0.35,
     water: false, barrier: false, color: 0x5d7a62, palette: [0x4a6a4a, 0x5e7d5a, 0x3e4f3a],
     blurb: 'Marsh and reeds. Fresh water everywhere, heavy going on foot.',
   },
   {
-    id: B.COAST, key: 'coast', name: 'Shallow ocean / coast', capacity: 50, regrowth: 0.020, moveCost: 3.0,
+    id: B.COAST, key: 'coast', name: 'Shallow ocean / coast', capacity: 50, regrowth: 0.020, moveCost: 3.0, cover: 0.1,
     water: true, barrier: false, color: 0x3f8f98, palette: [0x3a7a8a, 0xd8cfa0, 0x2f6070],
     blurb: 'Shallow salt water with algae. Easy for swimmers, hard for walkers.',
   },
   {
-    id: B.LAKE, key: 'lake', name: 'Lake', capacity: 35, regrowth: 0.020, moveCost: 3.0,
+    id: B.LAKE, key: 'lake', name: 'Lake', capacity: 35, regrowth: 0.020, moveCost: 3.0, cover: 0.1,
     water: true, barrier: false, color: 0x4a8fa8, palette: [0x3f7f95, 0x6a8f6a, 0x2f5f70],
     blurb: 'Fresh water. The main place land animals can drink.',
   },
   {
-    id: B.MOUNTAIN, key: 'mountain', name: 'Mountain', capacity: 2, regrowth: 0.004, moveCost: 5.0,
+    id: B.MOUNTAIN, key: 'mountain', name: 'Mountain', capacity: 2, regrowth: 0.004, moveCost: 5.0, cover: 0.15,
     water: false, barrier: true, color: 0x8a8580, palette: [0x8a8580, 0xeeeeee, 0x5f5a55],
     blurb: 'High rock and snow. A barrier: cold, bare and exhausting to cross.',
   },
   {
-    id: B.DEEP_OCEAN, key: 'deep', name: 'Deep ocean', capacity: 0, regrowth: 0, moveCost: 8.0,
+    id: B.DEEP_OCEAN, key: 'deep', name: 'Deep ocean', capacity: 0, regrowth: 0, moveCost: 8.0, cover: 0,
     water: true, barrier: true, color: 0x1f4f73, palette: [0x1f4f73],
     blurb: 'Open sea. A barrier: no food, and land animals drown.',
   },

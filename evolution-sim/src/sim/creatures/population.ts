@@ -13,12 +13,21 @@ import { geneticDistance } from '../genetics/genetics';
 // imported constants copied to locals: this loop runs for every creature every tick
 const DT = DT_;
 const DAY_TICKS = DAY_TICKS_;
-const { ENERGY_PER_KG, PLANT_EFFICIENCY, PLANT_WATER, THIRST_RATE, DEHYDRATION_DAMAGE, DROWNING_DAMAGE, SALT_DRINK_SWIM, STRESS_COST, STRESS_DAMAGE_START, STRESS_DAMAGE_RATE } = P;
+const { ENERGY_PER_KG, PLANT_WATER, THIRST_RATE, DEHYDRATION_DAMAGE, DROWNING_DAMAGE, SALT_DRINK_SWIM, STRESS_COST, STRESS_DAMAGE_START, STRESS_DAMAGE_RATE, MEAT_BITE } = P;
 const TRAIT_COUNT = TC;
 const METAB = T.metabolism;
 const SWIM = T.swimming;
 const LIFESPAN = T.lifespan;
-import { decide, move, isWilling, sunFactor, DECIDE_EVERY, type BehaviorContext } from '../behavior/behavior';
+const DEFENSE = T.defense;
+/** Ticks between attacks by the same attacker. */
+const ATTACK_COOLDOWN = 20;
+/** Energy an attack costs the attacker, eu. */
+const ATTACK_COST = 0.5;
+/** Herd dilution: other members of the prey's species within this many metres share the risk. */
+const DILUTION_RADIUS = 4;
+const NEAR_PREY = new Int32Array(128);
+import { decide, move, isWilling, sunFactor, attackOdds, DECIDE_EVERY, ATTACK_MEMORY_TICKS, type BehaviorContext } from '../behavior/behavior';
+import type { Corpses } from '../ecology/corpses';
 import { DEATH_CAUSES } from './store';
 import { SpatialHash } from '../spatial/hash';
 import { BIOMES } from '../world/biomes';
@@ -67,6 +76,8 @@ export interface PopulationCounters {
   mutations: number;
   /** Young that were not viable because their parents were too genetically different. */
   inviable: number;
+  attacks: number;
+  successfulAttacks: number;
 }
 
 /**
@@ -76,7 +87,7 @@ export interface PopulationCounters {
 export class Population {
   readonly store = new CreatureStore();
   readonly hash: SpatialHash;
-  readonly counters: PopulationCounters = { births: 0, deaths: new Array(DEATH_CAUSES).fill(0), mutations: 0, inviable: 0 };
+  readonly counters: PopulationCounters = { births: 0, deaths: new Array(DEATH_CAUSES).fill(0), mutations: 0, inviable: 0, attacks: 0, successfulAttacks: 0 };
   private ctx: BehaviorContext;
   private geneticsRng: Rng;
   private mortalityRng: Rng;
@@ -84,14 +95,17 @@ export class Population {
   private lostToInviable = 0;
   private dead: number[] = [];
 
-  constructor(world: World, water: WaterMap, plants: Plants, behaviorRng: Rng, geneticsRng: Rng, mortalityRng: Rng) {
+  private corpses: Corpses;
+
+  constructor(world: World, water: WaterMap, plants: Plants, corpses: Corpses, behaviorRng: Rng, geneticsRng: Rng, mortalityRng: Rng) {
     this.hash = new SpatialHash(world.extent, 8);
     this.geneticsRng = geneticsRng;
     this.mortalityRng = mortalityRng;
-    this.ctx = { store: this.store, world, water, plants, hash: this.hash, rng: behaviorRng };
+    this.corpses = corpses;
+    this.ctx = { store: this.store, world, water, plants, corpses, hash: this.hash, rng: behaviorRng };
   }
 
-  /** Total energy held in living creatures (reserve + body). */
+  /** Total energy held in living creatures (reserve + body). Corpses are counted separately. */
   energyStock(): number {
     const s = this.store;
     let e = 0;
@@ -103,7 +117,7 @@ export class Population {
    * Place `count` founders of the simple base template near (x, y). Returns the energy created,
    * which the caller books (initial stock at world creation, or player-added later).
    */
-  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0): number {
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array): number {
     const s = this.store;
     const w = this.ctx.world;
     let energy = 0;
@@ -117,7 +131,7 @@ export class Population {
         if (!BIOMES[w.biome[c]].water && !BIOMES[w.biome[c]].barrier) break;
       }
       const slot = s.allocate();
-      makeFounder(s, slot, rng);
+      makeFounder(s, slot, rng, template);
       s.x[slot] = Math.min(w.extent - 1, Math.max(1, px));
       s.y[slot] = Math.min(w.extent - 1, Math.max(1, py));
       s.heading[slot] = rng.next() * Math.PI * 2;
@@ -163,11 +177,12 @@ export class Population {
       if (act === Action.Graze) {
         const room = maxReserve(s, i) - s.energy[i];
         const edible = ctx.plants.edible(cell);
-        if (edible > 0.5 && room > 0) {
-          const bite = Math.min(s.biteRate[i] * DT, edible, room / PLANT_EFFICIENCY);
+        const eff = s.effPlant[i];
+        if (edible > 0.5 && room > 0 && eff > 0.01) {
+          const bite = Math.min(s.biteRate[i] * DT, edible, room / eff);
           plant[cell] -= bite;
-          s.energy[i] += bite * PLANT_EFFICIENCY;
-          digestion += bite * (1 - PLANT_EFFICIENCY);
+          s.energy[i] += bite * eff;
+          digestion += bite * (1 - eff);
           // juicy plants also quench a little thirst
           s.hydration[i] = Math.min(1, s.hydration[i] + bite * PLANT_WATER * w.moisture[cell]);
           s.moving[i] = 0;
@@ -196,8 +211,40 @@ export class Population {
             done = true;
           }
         } else if (arrived) done = true;
-      } else if (act === Action.Explore) {
+      } else if (act === Action.Explore || act === Action.Flee || act === Action.Herd) {
         if (arrived) done = true;
+      } else if (act === Action.Scavenge) {
+        const c = s.corpse[i];
+        const corpses = this.corpses;
+        if (c < 0 || !corpses.alive[c] || corpses.energy[c] <= 0) done = true;
+        else {
+          const dx = corpses.x[c] - s.x[i];
+          const dy = corpses.y[c] - s.y[i];
+          if (dx * dx + dy * dy < 1.2) {
+            const room = maxReserve(s, i) - s.energy[i];
+            const eff = s.effMeat[i];
+            const bite = corpses.take(c, Math.min(s.biteRate[i] * MEAT_BITE * DT, room / Math.max(0.01, eff)));
+            s.energy[i] += bite * eff;
+            digestion += bite * (1 - eff);
+            s.hydration[i] = Math.min(1, s.hydration[i] + bite * 0.003);
+            s.moving[i] = 0;
+            s.moveCost[i] = 0;
+            if (room <= 0.5 || corpses.energy[c] <= 0.5) done = true;
+          } else if (arrived) done = true;
+        }
+      } else if (act === Action.Hunt) {
+        const m = s.target[i];
+        if (m < 0 || !s.alive[m]) done = true;
+        else {
+          const dx = s.x[m] - s.x[i];
+          const dy = s.y[m] - s.y[i];
+          if (dx * dx + dy * dy < 1.5 && s.attackCooldown[i] === 0) {
+            metabolism += Math.min(ATTACK_COST, s.energy[i]);
+            s.energy[i] -= Math.min(ATTACK_COST, s.energy[i]);
+            s.attackCooldown[i] = ATTACK_COOLDOWN;
+            this.attack(i, m);
+          }
+        }
       }
       if (done) {
         s.boredom[i] = 0;
@@ -251,8 +298,13 @@ export class Population {
       else if (s.hydration[i] > 0.3 && s.energy[i] > 0.2 * maxE && ageFrac < 1) s.health[i] = Math.min(1, s.health[i] + HEAL_RATE * DT);
       s.age[i]++;
       if (s.matingCooldown[i] > 0) s.matingCooldown[i]--;
+      if (s.attackCooldown[i] > 0) s.attackCooldown[i]--;
+      if (s.attackedAgo[i] > 0 && s.attackedAgo[i] < 60000) s.attackedAgo[i]++;
       if (s.body[i] <= 1 || s.health[i] <= 0 || oldAge) {
-        const cause = drowning
+        const killed = s.attackedAgo[i] > 0 && s.attackedAgo[i] < ATTACK_MEMORY_TICKS && s.health[i] <= 0;
+        const cause = killed
+          ? DeathCause.Killed
+          : drowning
           ? DeathCause.Drowned
           : starving || s.body[i] <= 1
             ? DeathCause.Starved
@@ -264,7 +316,8 @@ export class Population {
                   ? DeathCause.OldAge
                   : DeathCause.Starved;
         this.counters.deaths[cause]++;
-        deathLoss += Math.max(0, s.energy[i]) + Math.max(0, s.body[i]);
+        // the body becomes a corpse: food for scavengers, then soil
+        this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants);
         s.energy[i] = 0;
         s.body[i] = 0;
         s.alive[i] = 0;
@@ -278,6 +331,35 @@ export class Population {
     this.applyBirths(tick, ledger);
     for (const d of this.dead) this.store.release(d);
     this.dead.length = 0;
+  }
+
+  /**
+   * Attacker a strikes prey b. Success depends on attack vs resistance, and is diluted when b is
+   * surrounded by its own kind (each one is less likely to be the one caught). Armoured or toxic
+   * prey hurt the attacker whether or not the attack succeeds. Damage only: a prey that dies
+   * becomes a corpse in its own update, which the attacker can then eat.
+   */
+  private attack(a: number, b: number): void {
+    const s = this.store;
+    let herd = 0;
+    const n = this.hash.query(s.x[b], s.y[b], DILUTION_RADIUS, NEAR_PREY);
+    for (let k = 0; k < n; k++) {
+      const o = NEAR_PREY[k];
+      if (o !== b && s.alive[o] && s.species[o] === s.species[b]) {
+        const dx = s.x[o] - s.x[b];
+        const dy = s.y[o] - s.y[b];
+        if (dx * dx + dy * dy <= DILUTION_RADIUS * DILUTION_RADIUS) herd++;
+      }
+    }
+    const p = attackOdds(s, a, b) * (0.4 + 0.6 / Math.sqrt(1 + herd));
+    const defense = s.traits[b * TRAIT_COUNT + DEFENSE];
+    s.health[a] -= 0.3 * defense * defense;
+    s.attackedAgo[b] = 1;
+    if (this.mortalityRng.next() < p) {
+      s.health[b] -= 0.45 + 0.3 * Math.max(0, s.attack[a] - s.resist[b]);
+      this.counters.successfulAttacks++;
+    }
+    this.counters.attacks++;
   }
 
   /** Parents a (initiator) and b pay for a litter; the young are created after the main loop. */

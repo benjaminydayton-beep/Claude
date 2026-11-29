@@ -85,6 +85,8 @@ export class Inspector {
       <div class="row-bar"><span>Body</span>${bar(r.bodyMass / r.adultMass, 'body')}<span class="num">${fmt(r.bodyMass, 2)}/${fmt(r.adultMass, 2)} kg</span></div>
       <div class="row-bar"><span>Water</span>${bar(r.hydration, 'water')}<span class="num">${fmt(r.hydration * 100, 0)}%</span></div>
       <div class="row-bar"><span>Health</span>${bar(r.health, 'health')}<span class="num">${fmt(r.health * 100, 0)}%</span></div>
+      <p class="small">Digests ${fmt(r.effPlant * 100, 0)}% of plant energy and ${fmt(r.effMeat * 100, 0)}% of meat energy ·
+        ${fmt(r.hidden * 100, 0)}% hidden here (colour + cover)${r.fear > 0.05 ? ` · <b class="warn">fear ${fmt(r.fear * 100, 0)}%</b>` : ''}</p>
       <p class="small ${r.stress > 0 ? 'warn' : ''}">Feels ${fmt(r.feltTemperature)} °C (air ${fmt(r.temperature)} °C plus its own warmth) · comfortable ${fmt(r.comfortLow)} to ${fmt(r.comfortHigh)} °C${
         r.stress > 0 ? ` · <b>${fmt(r.stress)} °C ${r.feltTemperature > r.comfortHigh ? 'too hot' : 'too cold'}</b>, costing energy${r.stress > 10 ? ' and health' : ''}` : ' · comfortable'
       }</p>

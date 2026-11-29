@@ -19,6 +19,7 @@ export interface HoverInfo {
   moisture: number;
   plant: number;
   capacity: number;
+  soil: number;
   elevation: number;
   x: number;
   z: number;
@@ -82,6 +83,9 @@ export class Hud {
           <p class="dim small" id="pop-death-detail"></p>
           <div class="kv"><span>Newest generation</span><b id="pop-gen"></b></div>
           <div class="kv"><span>Species alive</span><b id="pop-species"></b></div>
+          <div class="kv" title="Animals whose diet gene makes them mostly meat-eaters (diet above 0.5)"><span>Mostly meat-eaters</span><b id="pop-meat"></b></div>
+          <div class="kv"><span>Attacks / kills so far</span><b id="pop-kills"></b></div>
+          <div class="kv"><span>Carcasses on the ground</span><b id="pop-corpses"></b></div>
           <div class="kv" title="Young that failed because their parents were too genetically different"><span>Failed hybrid young</span><b id="pop-inviable"></b></div>
           <canvas id="pop-chart" width="300" height="70"></canvas>
           <p class="dim small"><span class="key blue"></span> creatures alive over time. Click any creature in the world to inspect it.</p>
@@ -244,8 +248,8 @@ export class Hud {
     const L = m.ledger;
     $('#ledger-detail').textContent =
       `Start ${fmt(L.initial)} + sunlight ${fmt(L.sunlightIn)} + added ${fmt(L.playerAdded)} − plant die-back ${fmt(L.plantDieoff)} ` +
-      `− undigested food ${fmt(L.digestionLoss)} − burned by creatures ${fmt(L.metabolism)} − died ${fmt(L.deathLoss)} ` +
-      `= ${fmt(L.initial + L.sunlightIn + L.playerAdded - L.plantDieoff - L.digestionLoss - L.metabolism - L.deathLoss - L.playerRemoved)} eu in the world. Unaccounted: ${m.ledgerError.toExponential(1)} eu.`;
+      `− undigested food ${fmt(L.digestionLoss)} − burned by creatures ${fmt(L.metabolism)} − failed young ${fmt(L.deathLoss)} − rotted ${fmt(L.decay)} ` +
+      `= ${fmt(L.initial + L.sunlightIn + L.playerAdded - L.plantDieoff - L.digestionLoss - L.metabolism - L.deathLoss - L.decay - L.playerRemoved)} eu in plants, creatures and carcasses. Unaccounted: ${m.ledgerError.toExponential(1)} eu.`;
     this.drawChart(m.history);
     const p = m.population;
     $('#pop-count').textContent = fmt(p.count);
@@ -256,6 +260,9 @@ export class Hud {
     $('#pop-gen').textContent = fmt(p.maxGeneration);
     $('#pop-species').textContent = fmt(p.species);
     $('#pop-inviable').textContent = fmt(p.inviable);
+    $('#pop-meat').textContent = fmt(p.meatEaters);
+    $('#pop-kills').textContent = `${fmt(p.attacks)} / ${fmt(p.kills)}`;
+    $('#pop-corpses').textContent = fmt(p.corpses);
     TRAITS.forEach((t, i) => {
       const tr = this.traitRows[i];
       const now = p.traitMean[i];
@@ -374,6 +381,8 @@ export class Hud {
       `Temperature <b>${fmt(info.temp, 1)} °C</b> · moisture <b>${fmt(info.moisture * 100)}%</b><br>` +
       `Plant food <b>${fmt(info.plant, 1)}</b> / ${fmt(info.capacity, 1)} eu now` +
       (cap > 0 ? ` <span class="dim">(biome best ${cap})</span>` : '') +
+      `<br>Soil fertility <b>${fmt(info.soil * 100)}%</b> <span class="dim">(rotting carcasses enrich it)</span>` +
+      `<br>Cover <b>${fmt(b.cover * 100)}%</b> <span class="dim">(hides animals from predators)</span>` +
       `<br>Elevation <b>${fmt(info.elevation * 100)}</b> · movement cost ×${b.moveCost}` +
       `<br><span class="dim">x ${fmt(info.x)} m, y ${fmt(info.z)} m</span>`;
     const pad = 16;

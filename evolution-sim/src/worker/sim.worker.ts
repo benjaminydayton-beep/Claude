@@ -21,6 +21,8 @@ let speedWindow: { time: number; ticks: number }[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Frames sent but not yet acknowledged by the page. If the page falls behind, we wait. */
 let framesInFlight = 0;
+/** Refreshed with the slower field updates (counting needs a pass over all creatures). */
+let meatEaters = 0;
 const MAX_FRAMES_IN_FLIGHT = 2;
 
 /** Maximum milliseconds of simulation work per loop iteration, so the worker stays responsive. */
@@ -57,8 +59,10 @@ function postFields(s: Simulation): void {
     moisture: w.moisture.slice(),
     plant,
     capacity: s.plants.capacity.slice(),
+    soil: s.plants.soil.slice(),
   };
-  post(msg, [msg.biome.buffer, msg.seasonTemp.buffer, msg.moisture.buffer, msg.plant.buffer, msg.capacity.buffer]);
+  post(msg, [msg.biome.buffer, msg.seasonTemp.buffer, msg.moisture.buffer, msg.plant.buffer, msg.capacity.buffer, msg.soil.buffer]);
+  meatEaters = s.meatEaterCount();
   lastFieldsBiomeVersion = s.biomeVersion;
   post({ t: 'species', tick: s.tick, species: s.speciesSummary(), log: s.eventLog() });
 }
@@ -82,6 +86,7 @@ function postFrame(s: Simulation, now: number): void {
   const store = s.population.store;
   const creatures = new Float32Array(Math.max(1, store.count) * RENDER_STRIDE);
   const creatureCount = s.renderBuffer(creatures);
+  const corpses = s.corpseBuffer();
   const latest = s.stats.latest();
   post(
     {
@@ -100,10 +105,15 @@ function postFrame(s: Simulation, now: number): void {
       history,
       creatures,
       creatureCount,
+      corpses,
       population: {
         count: store.count,
         species: s.species.living().length,
         inviable: s.population.counters.inviable,
+        attacks: s.population.counters.attacks,
+        kills: s.population.counters.deaths[5],
+        corpses: s.corpses.count,
+        meatEaters,
         births: s.population.counters.births,
         deaths: s.population.counters.deaths.slice(),
         maxGeneration: latest?.maxGeneration ?? 0,
@@ -112,7 +122,7 @@ function postFrame(s: Simulation, now: number): void {
         founderMean: s.stats.founderMean,
       },
     },
-    [history.buffer, creatures.buffer],
+    [history.buffer, creatures.buffer, corpses.buffer],
   );
 }
 

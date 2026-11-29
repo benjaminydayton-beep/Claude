@@ -2,17 +2,27 @@ import type { Rng } from '../core/rng';
 import { DT as DT_ } from '../core/clock';
 import { T, TRAIT_COUNT as TC } from '../traits/traits';
 import { Action, ACTION_COUNT, type CreatureStore } from '../creatures/store';
-import { currentMass, isMature, maxReserve, terrainCost, topSpeed, refreshBody, feltTemperature, thermalStress, MOVE_COST, SALT_DRINK_SWIM } from '../creatures/physiology';
+import {
+  currentMass, isMature, maxReserve, terrainCost, topSpeed, refreshBody, feltTemperature, thermalStress,
+  MOVE_COST, SALT_DRINK_SWIM, MEAT_BITE, PLANT_EFF_MAX,
+} from '../creatures/physiology';
+import { camouflage, CAMO_EFFECT } from '../ecology/camouflage';
 import type { World } from '../world/World';
+import { BIOMES } from '../world/biomes';
 import type { WaterMap } from '../world/water';
 import type { Plants } from '../ecology/plants';
+import type { Corpses } from '../ecology/corpses';
 import type { SpatialHash } from '../spatial/hash';
 
 /**
  * Gene-weighted utility AI.
- * Needs (0..1): hunger, thirst, the urge to mate, boredom. Each candidate action is scored
- *   score = drive weight (from genes, normalised to a shared attention budget) × need × feasibility
+ * Needs (0..1): hunger, thirst, the urge to mate, temperature discomfort, fear, boredom.
+ * Each candidate action is scored
+ *   score = drive weight (a gene, normalised to a shared attention budget) × need × how good the option is
  * and the best one wins, with a small bonus for continuing the current action.
+ * Food options (grazing, eating a carcass, hunting) are valued by how well this creature can digest
+ * that food, which its diet gene decides. Nothing says "be a predator": hunting only scores well
+ * for creatures whose genes make meat worth it.
  * Decisions happen every DECIDE_EVERY ticks (staggered by slot); movement happens every tick.
  */
 export const DECIDE_EVERY = 5;
@@ -25,32 +35,64 @@ const W_THIRST = T.wThirst;
 const W_MATE = T.wMate;
 const W_EXPLORE = T.wExplore;
 const W_COMFORT = T.wComfort;
+const W_FEAR = T.wFear;
+const AGGRESSION = T.aggression;
+const SOCIALITY = T.sociality;
 const CONTINUE_BONUS = 0.08;
 const FOOD_SAMPLES = 7;
 /** Reusable neighbour buffer (at most this many candidates are considered). */
 const NEAR = new Int32Array(256);
-/** Walking pace (fraction of top speed) for each action. */
-const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7];
+/** Walking pace (fraction of top speed) for each action. Hunters stalk slightly slower than
+ *  prey can flee, so only a genuinely faster hunter catches an alert animal. */
+const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7, 0.7, 0.9, 1, 0.55];
 /** Directions tried when looking for a more comfortable temperature. */
 const COMFORT_DIRS = 6;
 /** Mates are found by calls and scent, which carry further than sight. */
 export const MATE_CALL_RANGE = 2.5;
+/** Fraction of a full energy reserve a creature needs before it will breed. */
+export const BREED_RESERVE = 0.4;
+/** Only creatures that absorb at least this much of meat bother with carcasses or hunting. */
+const MIN_MEAT_EFF = 0.02;
+/** Ticks after being attacked during which a creature is terrified. */
+export const ATTACK_MEMORY_TICKS = 60;
 
 export interface BehaviorContext {
   store: CreatureStore;
   world: World;
   water: WaterMap;
   plants: Plants;
+  corpses: Corpses;
   hash: SpatialHash;
   rng: Rng;
 }
 
-/** Fraction of a full energy reserve a creature needs before it will breed. */
-export const BREED_RESERVE = 0.4;
-
 /** Is this creature ready and able to breed right now? */
 export function isWilling(s: CreatureStore, slot: number): boolean {
   return s.matingCooldown[slot] === 0 && isMature(s, slot) && s.energy[slot] >= BREED_RESERVE * maxReserve(s, slot) && s.hydration[slot] > 0.3;
+}
+
+/** 0 at night, up to 1 in the warmest part of the day. */
+export function sunFactor(w: World): number {
+  return w.dayNight > 0 ? w.dayNight / 3 : 0;
+}
+
+/**
+ * Chance an attack by `a` on `b` succeeds (before herd dilution). Like real hunts, most attempts
+ * fail: an evenly matched attack succeeds about 15 % of the time; a much stronger attacker usually wins.
+ */
+export function attackOdds(s: CreatureStore, a: number, b: number): number {
+  return 1 / (1 + Math.exp(-(2.5 * (s.attack[a] - s.resist[b]) - 1.7)));
+}
+
+/**
+ * How hard creature o is to spot where it stands (0..1): its camouflage against the local colours,
+ * plus vegetation cover. Predators see it from (1 − CAMO_EFFECT × this) of their normal range.
+ */
+export function hiddenness(s: CreatureStore, w: World, o: number): number {
+  const b = w.biome[w.cellIndex(s.x[o], s.y[o])];
+  const camo = camouflage(s.lab[o * 3], s.lab[o * 3 + 1], s.lab[o * 3 + 2], b);
+  const cover = BIOMES[b].cover;
+  return 1 - (1 - camo) * (1 - cover);
 }
 
 function passable(ctx: BehaviorContext, x: number, y: number, swim: number): boolean {
@@ -70,6 +112,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   const R = s.traits[tb + SENSORY];
   const swim = s.traits[tb + SWIM];
   const here = w.cellIndex(x, y);
+  const mySpecies = s.species[slot];
   refreshBody(s, slot);
 
   // ---- drives (shared attention budget) ----
@@ -78,15 +121,20 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   const wm = s.traits[tb + W_MATE];
   const we = s.traits[tb + W_EXPLORE];
   const wc = s.traits[tb + W_COMFORT];
-  const wsum = wh + wt + wm + we + wc + 1e-6;
+  const wf = s.traits[tb + W_FEAR];
+  const wsum = wh + wt + wm + we + wc + wf + 1e-6;
+  const aggression = s.traits[tb + AGGRESSION];
+  const sociality = s.traits[tb + SOCIALITY];
 
   // ---- needs ----
   const maxE = maxReserve(s, slot);
   const hunger = Math.max(0, 1 - s.energy[slot] / maxE);
   const thirst = Math.max(0, 1 - s.hydration[slot]);
   const bored = Math.min(1, 0.25 + s.boredom[slot] / 200);
+  const effPlant = s.effPlant[slot];
+  const effMeat = s.effMeat[slot];
 
-  // ---- food: look at a few spots within sensory range ----
+  // ---- plants: look at a few spots within sensory range ----
   const plants = ctx.plants;
   let foodCell = here;
   let foodScore = plants.edible(here);
@@ -107,16 +155,81 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       foodCell = c;
     }
   }
-  const foodFeasible = Math.min(1, plants.edible(foodCell) / 5);
+  // value of each food option, relative to a perfect plant-eater on a full patch
+  const grazeValue = (effPlant / PLANT_EFF_MAX) * Math.min(1, plants.edible(foodCell) / 5);
 
-  // ---- water: sensed if within range, else remembered ----
-  const canSalt = swim >= SALT_DRINK_SWIM;
-  let waterCell = -1;
-  const cs = w.cellSize;
-  if (ctx.water.freshDist[here] * cs <= R) waterCell = ctx.water.nearestFresh[here];
-  if (canSalt && ctx.water.saltDist[here] * cs <= R && (waterCell < 0 || ctx.water.saltDist[here] < ctx.water.freshDist[here])) waterCell = ctx.water.nearestSalt[here];
-  if (waterCell < 0) waterCell = s.waterMemory[slot];
-  const waterKnown = waterCell >= 0 ? 1 : 0.3;
+  // ---- carcasses ----
+  let corpse = -1;
+  let corpseValue = 0;
+  if (effMeat >= MIN_MEAT_EFF) {
+    corpse = ctx.corpses.nearest(x, y, R, 2);
+    if (corpse >= 0) {
+      const cdx = ctx.corpses.x[corpse] - x;
+      const cdy = ctx.corpses.y[corpse] - y;
+      const cd = Math.sqrt(cdx * cdx + cdy * cdy);
+      corpseValue = (((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * Math.min(1, ctx.corpses.energy[corpse] / 20)) / (1 + cd / R);
+    }
+  }
+
+  // ---- neighbours within sight: prey, threats, herd, alarm calls ----
+  let prey = -1;
+  let preyValue = 0;
+  let fear = s.attackedAgo[slot] > 0 && s.attackedAgo[slot] < ATTACK_MEMORY_TICKS ? 1 : 0;
+  let threatX = 0;
+  let threatY = 0;
+  let threatW = 0;
+  let alarm = 0;
+  let alarmHeading = 0;
+  let herdN = 0;
+  let herdX = 0;
+  let herdY = 0;
+  const hunting = effMeat >= MIN_MEAT_EFF;
+  const n = ctx.hash.query(x, y, R, NEAR);
+  for (let k = 0; k < n; k++) {
+    const o = NEAR[k];
+    if (o === slot || !s.alive[o]) continue;
+    const dx = s.x[o] - x;
+    const dy = s.y[o] - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 > R * R) continue;
+    const d = Math.sqrt(d2);
+    if (s.species[o] === mySpecies) {
+      herdN++;
+      herdX += s.x[o];
+      herdY += s.y[o];
+      // alarm calls: a frightened herd-mate warns the others
+      if (s.fear[o] > alarm) {
+        alarm = s.fear[o];
+        alarmHeading = s.heading[o];
+      }
+      continue;
+    }
+    // is o a danger to me? It eats meat, could overpower me, and is hunting or already close.
+    // (Like real prey, animals do not panic at a resting predator in the distance.)
+    if (s.effMeat[o] >= 0.15 && (s.action[o] === Action.Hunt || d < 0.4 * R)) {
+      const danger = Math.min(1, (s.effMeat[o] * s.attack[o]) / (0.4 * s.resist[slot] + 0.05));
+      const f = danger * (1 - d / R);
+      if (f > 0.05) {
+        threatX += (s.x[o] - x) * f;
+        threatY += (s.y[o] - y) * f;
+        threatW += f;
+        if (f > fear) fear = f;
+      }
+    }
+    // could I catch o? Well-camouflaged prey are only seen when close.
+    if (hunting) {
+      const seen = R * (1 - CAMO_EFFECT * hiddenness(s, w, o));
+      if (d > seen) continue;
+      const v = (((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * attackOdds(s, slot, o) * Math.min(1, s.body[o] / 40)) / (1 + d / R);
+      if (v > preyValue) {
+        preyValue = v;
+        prey = o;
+      }
+    }
+  }
+  // herd-mates' alarm spreads fear, more so in social animals
+  fear = Math.max(fear, alarm * (0.4 + 0.5 * sociality));
+  s.fear[slot] = fear;
 
   // ---- temperature: how uncomfortable here, and is anywhere nearby better? ----
   const sun = sunFactor(w);
@@ -140,14 +253,23 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     }
   }
 
-  // ---- mate: nearest willing adult within range ----
+  // ---- water: sensed if within range, else remembered ----
+  const canSalt = swim >= SALT_DRINK_SWIM;
+  let waterCell = -1;
+  const cs = w.cellSize;
+  if (ctx.water.freshDist[here] * cs <= R) waterCell = ctx.water.nearestFresh[here];
+  if (canSalt && ctx.water.saltDist[here] * cs <= R && (waterCell < 0 || ctx.water.saltDist[here] < ctx.water.freshDist[here])) waterCell = ctx.water.nearestSalt[here];
+  if (waterCell < 0) waterCell = s.waterMemory[slot];
+  const waterKnown = waterCell >= 0 ? 1 : 0.3;
+
+  // ---- mate: nearest willing adult, found by calls ----
   let mate = -1;
   const willing = s.willing[slot] === 1;
   if (willing) {
     const callRange = R * MATE_CALL_RANGE;
     let best = callRange * callRange;
-    const n = ctx.hash.query(x, y, callRange, NEAR);
-    for (let k = 0; k < n; k++) {
+    const m = ctx.hash.query(x, y, callRange, NEAR);
+    for (let k = 0; k < m; k++) {
       const o = NEAR[k];
       if (o === slot || !s.willing[o] || !s.alive[o]) continue;
       const dx = s.x[o] - x;
@@ -163,12 +285,23 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   // ---- scores ----
   const sc = s.scores;
   const o = slot * ACTION_COUNT;
+  const hungerDrive = (wh / wsum) * Math.pow(hunger, 1.2) * 4;
   sc[o + Action.Rest] = 0.15;
-  sc[o + Action.Graze] = (wh / wsum) * Math.pow(hunger, 1.2) * 4 * (0.3 + 0.7 * foodFeasible);
+  sc[o + Action.Graze] = hungerDrive * (effPlant / PLANT_EFF_MAX) * (0.3 + 0.7 * Math.min(1, grazeValue));
+  sc[o + Action.Scavenge] = corpse >= 0 ? hungerDrive * Math.min(1.3, corpseValue) : 0;
+  sc[o + Action.Hunt] = prey >= 0 ? hungerDrive * Math.min(1.3, preyValue) * (0.6 + 0.4 * aggression) : 0;
   sc[o + Action.Drink] = (wt / wsum) * Math.pow(thirst, 1.2) * 4 * waterKnown;
   sc[o + Action.SeekMate] = willing ? (wm / wsum) * 2.2 * (mate >= 0 ? 1 : 0.5) : 0;
   sc[o + Action.Explore] = (we / wsum) * bored;
   sc[o + Action.SeekComfort] = (wc / wsum) * Math.min(1, stressHere / 8) * 4 * (comfortGain > 0.5 ? 1 : 0.1);
+  sc[o + Action.Flee] = (wf / wsum) * fear * 6 * (1 - 0.5 * aggression);
+  let herdDist = 0;
+  if (herdN > 0) {
+    herdX /= herdN;
+    herdY /= herdN;
+    herdDist = Math.hypot(herdX - x, herdY - y);
+  }
+  sc[o + Action.Herd] = herdN > 0 ? sociality * 0.8 * Math.min(1, herdDist / (0.4 * R)) : 0;
   const cur = s.action[slot];
   let bestA = Action.Rest;
   let bestS = -1;
@@ -182,11 +315,43 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   if (bestA !== cur) s.boredom[slot] = 0;
   s.action[slot] = bestA;
   s.target[slot] = -1;
+  s.corpse[slot] = -1;
 
   // ---- set the target point ----
+  const ext = w.extent;
   switch (bestA) {
     case Action.Graze:
       setCellTarget(s, w, slot, foodCell, rng);
+      break;
+    case Action.Scavenge:
+      s.corpse[slot] = corpse;
+      s.tx[slot] = ctx.corpses.x[corpse];
+      s.ty[slot] = ctx.corpses.y[corpse];
+      break;
+    case Action.Hunt:
+      s.target[slot] = prey;
+      s.tx[slot] = s.x[prey];
+      s.ty[slot] = s.y[prey];
+      break;
+    case Action.Flee: {
+      // run directly away from the threats, or the way a fleeing herd-mate is running
+      let ax: number;
+      let ay: number;
+      if (threatW > 0) {
+        const len = Math.hypot(threatX, threatY) || 1;
+        ax = -threatX / len;
+        ay = -threatY / len;
+      } else {
+        ax = Math.cos(alarmHeading);
+        ay = Math.sin(alarmHeading);
+      }
+      s.tx[slot] = Math.min(ext - 1, Math.max(1, x + ax * R));
+      s.ty[slot] = Math.min(ext - 1, Math.max(1, y + ay * R));
+      break;
+    }
+    case Action.Herd:
+      s.tx[slot] = herdX;
+      s.ty[slot] = herdY;
       break;
     case Action.Drink:
       if (waterCell >= 0) setCellTarget(s, w, slot, waterCell, rng);
@@ -210,11 +375,6 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       s.tx[slot] = x;
       s.ty[slot] = y;
   }
-}
-
-/** 0 at night, up to 1 in the warmest part of the day. */
-export function sunFactor(w: World): number {
-  return w.dayNight > 0 ? w.dayNight / 3 : 0;
 }
 
 function setCellTarget(s: CreatureStore, w: World, slot: number, cell: number, rng: Rng): void {

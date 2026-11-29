@@ -208,6 +208,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       send({ t: 'ack' });
       lastFrame = m;
       renderer.creatures.update(m.creatures, m.creatureCount);
+      renderer.corpses.update(m.corpses);
       // on a new world, start the camera near a herd so creatures are visible straight away
       if (!introFlightDone && m.creatureCount > 0 && debug.ready) {
         introFlightDone = true;
@@ -256,6 +257,7 @@ function updateHover(): void {
     moisture: fields.moisture[c],
     plant: fields.plant[c],
     capacity: fields.capacity[c],
+    soil: fields.soil[c],
     elevation: world.elevation[c],
     x: p.x,
     z: p.z,

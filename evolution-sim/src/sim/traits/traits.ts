@@ -11,7 +11,7 @@
  * where bias is chosen so that raw = 0 gives the trait's founder value.
  */
 
-export type TraitCategory = 'body' | 'physiology' | 'senses' | 'colour' | 'behaviour' | 'reproduction' | 'genetics';
+export type TraitCategory = 'body' | 'physiology' | 'senses' | 'colour' | 'diet' | 'behaviour' | 'reproduction' | 'genetics';
 
 /** What an upkeep function can see about the creature. */
 export interface CostContext {
@@ -116,19 +116,46 @@ export const TRAITS: TraitDef[] = [
     key: 'hue', label: 'Colour hue', unit: '°', category: 'colour', digits: 0,
     genes: [{ gene: 'hue1', weight: 1 }, { gene: 'hue2', weight: 1 }],
     min: 0, max: 360, founder: 30,
-    tradeoff: 'No effect yet. Colour starts to matter (camouflage, pigment cost) when predators arrive in milestone d; until then it drifts freely.',
+    tradeoff: 'Together with strength and lightness, sets how well it blends into the local ground and plants: predators see well-matched prey from less far away.',
   },
   {
     key: 'saturation', label: 'Colour strength', unit: '', category: 'colour', digits: 2,
     genes: [{ gene: 'sat1', weight: 1 }, { gene: 'pigment', weight: 0.5 }],
     min: 0.1, max: 0.9, founder: 0.4,
-    tradeoff: 'No effect yet (see colour hue).',
+    upkeep: (v, c) => 0.05 * v * Math.pow(c.mass, 0.75),
+    tradeoff: 'Strong colour can match vivid surroundings better, but pigment costs energy to make.',
   },
   {
     key: 'lightness', label: 'Colour lightness', unit: '', category: 'colour', digits: 2,
     genes: [{ gene: 'light1', weight: 1 }, { gene: 'light2', weight: 1 }, { gene: 'pigment', weight: -0.7 }],
     min: 0.15, max: 0.85, founder: 0.45,
-    tradeoff: 'No effect yet (see colour hue).',
+    tradeoff: 'Light or dark camouflage. Dark coats also soak up sunshine (warmer by day); light coats stay cooler.',
+  },
+  {
+    key: 'diet', label: 'Diet', unit: '0 plants – 1 meat', category: 'diet', digits: 2,
+    genes: [{ gene: 'diet1', weight: 1 }, { gene: 'diet2', weight: 1 }, { gene: 'drive', weight: 0.6 }],
+    min: 0, max: 1, founder: 0.05,
+    tradeoff: 'Higher means digesting meat (corpses, prey) better and plants worse. In-betweens digest both poorly, so specialising pays.',
+  },
+  {
+    key: 'aggression', label: 'Aggression', unit: '', category: 'behaviour', digits: 2,
+    genes: [{ gene: 'agg1', weight: 1 }, { gene: 'drive', weight: 0.8 }],
+    min: 0, max: 1, founder: 0.15,
+    upkeep: (v, c) => 0.03 * v * Math.pow(c.mass, 0.75),
+    tradeoff: 'Makes attacks harder to resist and fear weaker, but fighting muscle costs energy and bold animals take more risks.',
+  },
+  {
+    key: 'defense', label: 'Armour / toxins', unit: '', category: 'body', digits: 2,
+    genes: [{ gene: 'def1', weight: 1 }, { gene: 'def2', weight: 1 }],
+    min: 0, max: 1, founder: 0.1,
+    upkeep: (v, c) => 0.08 * v * c.mass,
+    tradeoff: 'Attacks fail more often and attackers get hurt, but armour and toxins are costly to grow and armour slows it down.',
+  },
+  {
+    key: 'sociality', label: 'Herding', unit: '', category: 'behaviour', digits: 2,
+    genes: [{ gene: 'soc1', weight: 1 }, { gene: 'soc2', weight: 1 }],
+    min: 0, max: 1, founder: 0.3,
+    tradeoff: 'Herding animals stay together: more eyes spot danger and each one is less likely to be the one caught, but they compete for the same food and spread disease.',
   },
   {
     key: 'wHunger', label: 'Drive: hunger', unit: '', category: 'behaviour', digits: 2,
@@ -159,6 +186,12 @@ export const TRAITS: TraitDef[] = [
     genes: [{ gene: 'wComfort', weight: 1 }],
     min: 0, max: 1, founder: 0.5,
     tradeoff: 'How strongly being too hot or too cold makes it move somewhere better (shares the attention budget).',
+  },
+  {
+    key: 'wFear', label: 'Drive: fear', unit: '', category: 'behaviour', digits: 2,
+    genes: [{ gene: 'wFear', weight: 1 }],
+    min: 0, max: 1, founder: 0.5,
+    tradeoff: 'How strongly a sensed predator makes it run (shares the attention budget: jumpy animals eat and breed less).',
   },
   {
     key: 'mutationRate', label: 'Mutation rate', unit: 'per gene', category: 'genetics', digits: 3,

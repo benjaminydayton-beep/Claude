@@ -331,7 +331,9 @@ function describeChange(store: CreatureStore, newGroup: number[], oldGroup: numb
   const b = traitMeansOf(store, oldGroup);
   const opt = a[T.thermalOpt] - b[T.thermalOpt];
   const size = a[T.size] - b[T.size];
+  const diet = a[T.diet] - b[T.diet];
   const parts: string[] = [];
+  if (Math.abs(diet) >= 0.1) parts.push(`eats ${diet > 0 ? 'more meat' : 'more plants'} (diet ${a[T.diet].toFixed(2)} vs ${b[T.diet].toFixed(2)})`);
   if (Math.abs(opt) >= 1) parts.push(`prefers ${Math.abs(opt).toFixed(1)} °C ${opt > 0 ? 'warmer' : 'colder'}`);
   const sizePart = `${Math.round((Math.abs(size) / b[T.size]) * 100)}% ${size > 0 ? 'larger' : 'smaller'}`;
   if (Math.abs(size) / b[T.size] >= 0.08) parts.push(parts.length ? sizePart : `is ${sizePart}`);
