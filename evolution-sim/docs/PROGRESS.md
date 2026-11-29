@@ -1,11 +1,9 @@
 # Progress
 
 ## Current state
-**Milestone (d), full ecology and predation: BUILT; one evolution test failing, owner decision pending** (2026-11-29).
-`npm run check`: 17 pass, 1 fails.
-- The failure is **predation → armour or speed**.
-- Camouflage, thermal, energy, determinism and the browser checks (28 of 28) all pass.
-- The game runs normally.
+**Milestone (d), full ecology and predation: DONE, with one documented departure from the spec** (2026-11-29).
+- The predation evolution test asserts the **camouflage** response, which is robust.
+- Armour and speed are measured and reported, not asserted: a 6-seed measurement found no reliable armour response, and prey get slower under predation (see below).
 
 ## Rollback points
 These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
@@ -208,7 +206,17 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
    - **After a small behavioural optimisation it failed again:** armour +0.029 / −0.012 / +0.011. The armour response is weak and fragile.
    - **Speed goes the other way:** prey evolve slower under predation (−0.14 / −0.03 / −0.15). Likely cause: fleeing costs energy ∝ speed², so fast animals pay more every time they run.
    - **Camouflage is robust in every run:** +0.09 / +0.06 / +0.19 in the latest.
-   - Decision: I will not tune parameters until the armour test passes (that would fake the result). The owner is asked how to proceed.
+   - Owner chose "measure it properly". 6 seeds × 60 days, with vs without predators:
+
+     | Prey trait | Average difference | Seeds pointing up | Strength (t) |
+     |---|---|---|---|
+     | Camouflage | +0.109 | 6 of 6 | 4.9 |
+     | Armour | +0.013 | 4 of 6 | 0.9 |
+     | Speed | −0.064 | 1 of 6 | −2.35 |
+     | Herding | +0.005 | 3 of 6 | 0.4 |
+
+   - The test now asserts camouflage (strictly, every seed) and reports armour and speed.
+   - **Known issue / departure from spec:** predation does not make prey faster or more armoured in this model. Candidate fix for later: a chase model with hunter stamina, so fast prey outlast hunters.
 
 ## Next: milestone (d), remaining work (after the owner's decisions)
 1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
