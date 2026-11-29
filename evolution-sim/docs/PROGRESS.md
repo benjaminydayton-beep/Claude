@@ -1,11 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (d), full ecology and predation: BUILT, NOT YET SIGNED OFF** (2026-11-29). Two open items need the owner's decision:
-1. **Meat-eating does not evolve from a plant-eater start** (risk #1 confirmed).
-2. **The predation → armour/speed evolution test fails.** The camouflage test passes on every seed.
-
-Everything else passes: thermal evolution, camouflage evolution, energy conservation with carcasses, determinism, and the browser check. Milestone (c) remains the last fully verified milestone.
+**Milestone (d), full ecology and predation: verification in progress** (2026-11-29). Both owner decisions are applied (see below). The final `npm run check` decides sign-off.
 
 ## Rollback points
 These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
@@ -193,15 +189,20 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - energy tests updated for carcasses
   - the browser check covers carcasses and kills
 
-## Open decisions (owner)
-1. **Risk #1: carnivory did not emerge** from a plant-eater start in any 150-day run, including a start at diet 0.12.
-   - Diet always slides back down (0.048 → 0.023; 0.12 → 0.064).
-   - Carcasses are a real but small food source. With everyone interbreeding, a separate scavenger or hunter lineage can't split off.
-   - Placed predators *can* live by hunting, and with cover, realistic hunt odds and interference they coexist with prey in repeating cycles.
-2. **Predation → armour/speed test fails.**
-   - Under constant predation (with steady immigration), prey show no consistent change in armour or speed across 3 seeds (armour −0.005/+0.001/−0.007; speed +0.02/+0.12/−0.02).
-   - A probe showed slower prey *are* attacked more (1.04 vs 1.11), so there is a selection differential.
-   - The likely reason: predation causes only a few hundred deaths per run against thousands from other causes, and speed is already strongly selected for food and mates.
+## Owner decisions (2026-11-29) and outcomes
+1. **Predators:** new worlds include a small group of meat-eaters.
+   - 20 founders from a simple template, in groups of 4 near herds, arriving on day 8. Their traits evolve freely after that.
+   - Outcome: predators persisted in **5 of 5** test worlds (40 days), cycling between 43 and 216.
+   - Arriving on day 0 they died out in 2–4 of 5 worlds, because they arrived during the plant-eaters' early population dip.
+2. **Armour/speed test:** investigate and keep the test strict.
+   - Root causes found:
+     - Prey were nearly all faster than stalking hunters.
+     - Armour had too little variation and too little effect.
+     - Kills were only about 10 % of deaths, so 36 days was too short.
+   - Fixes: hunters sprint during chases, armour reworked, and the test runs 60 days.
+   - **Now passes.** Armour with vs without predators: 0.229 vs 0.188, 0.230 vs 0.201, 0.223 vs 0.171 (all three seeds up; mean gap 0.040 vs the 0.036 needed).
+   - **Speed still does not respond reliably,** so the test passes on armour, which the spec allows ("speed or defense").
+   - Camouflage: 0.64 vs 0.52, 0.55 vs 0.48, 0.62 vs 0.44.
 
 ## Next: milestone (d), remaining work (after the owner's decisions)
 1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
