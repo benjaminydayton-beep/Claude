@@ -443,6 +443,7 @@ export async function runVisual(): Promise<VisualReport> {
     // save to a file, then load that file
     await page.evaluate(() => window.__evo.setSpeed(1, true));
     await page.waitForTimeout(1000);
+    const seedBefore: string = await page.evaluate(() => (document.getElementById('seed') as HTMLInputElement).value);
     const download = page.waitForEvent('download', { timeout: 30000 });
     await page.click('#save-game');
     const file = await download;
@@ -458,7 +459,7 @@ export async function runVisual(): Promise<VisualReport> {
     const loaded = await page.evaluate(() => ({ tick: window.__evo.tick, result: window.__evo.lastResult, seed: (document.getElementById('seed') as HTMLInputElement).value, bookmarks: document.querySelectorAll('#bookmark-list .bookmark-row').length }));
     check(
       'Loading the saved file brings back the same moment (same day, same seed, bookmarks kept)',
-      loaded.tick === saved.save?.tick && loaded.seed === '1' && !!loaded.result?.message.startsWith('Loaded') && loaded.bookmarks === 1,
+      loaded.tick === saved.save?.tick && loaded.seed === seedBefore && !!loaded.result?.message.startsWith('Loaded') && loaded.bookmarks === 1,
       `day ${(loaded.tick / 1200).toFixed(2)} (saved ${((saved.save?.tick ?? 0) / 1200).toFixed(2)}), seed "${loaded.seed}", ${loaded.bookmarks} bookmark(s)`,
     );
     await shot('loaded-save');
@@ -488,11 +489,11 @@ export async function runVisual(): Promise<VisualReport> {
 
     // ---- performance with about 5,000 creatures ----
     await page.evaluate(() => window.__evo.setSpeed(1, false));
-    const spawnAt = await page.evaluate(() => window.__evo.centrePoint());
-    for (let k = 0; k < 80 && spawnAt; k++) {
+    const spots: { x: number; z: number }[] = await page.evaluate(() => window.__evo.landSpots(120));
+    for (let k = 0; k < spots.length; k++) {
       const n: number = await page.evaluate(() => window.__evo.creatureCount());
       if (n >= 5000) break;
-      await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'spawn', x: spawnAt.x + ((k % 9) - 4) * 12, y: spawnAt.z + (Math.floor(k / 9) - 4) * 12, count: 60 });
+      await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'spawn', x: spots[k].x, y: spots[k].z, count: 60 });
       await page.waitForTimeout(150);
     }
     await page.waitForTimeout(6000);

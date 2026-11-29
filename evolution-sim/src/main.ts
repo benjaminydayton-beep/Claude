@@ -52,6 +52,8 @@ interface EvoDebug {
   lastResult: { ok: boolean; message: string } | null;
   lastSave: { tick: number; bytes: number } | null;
   tourOpen(): boolean;
+  /** Centres (metres) of up to n land cells spread over the map (for tests). */
+  landSpots(n: number): { x: number; z: number }[];
   activeEvents(): string[];
   /** World point under the screen centre, or null. */
   centrePoint(): { x: number; z: number } | null;
@@ -149,6 +151,16 @@ const debug: EvoDebug = {
   lastResult: null,
   lastSave: null,
   tourOpen: () => tutorial.open,
+  landSpots: (n) => {
+    if (!fields || !world) return [];
+    const out: { x: number; z: number }[] = [];
+    const s = world.size;
+    const land = [3, 2, 5, 1]; // grassland, temperate forest, rainforest, boreal forest
+    for (let c = 0; c < fields.biome.length && out.length < n; c += 97) {
+      if (land.includes(fields.biome[c])) out.push({ x: ((c % s) + 0.5) * world.cellSize, z: (Math.floor(c / s) + 0.5) * world.cellSize });
+    }
+    return out;
+  },
   activeEvents: () => lastTools?.events.map((e) => e.kind) ?? [],
   centrePoint: () => renderer.pick(window.innerWidth / 2, window.innerHeight / 2),
 };
