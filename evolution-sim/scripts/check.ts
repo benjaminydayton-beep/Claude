@@ -34,7 +34,7 @@ else add('fail', 'The code has type errors.', (tsc.stdout + tsc.stderr).trim().s
 console.log('Running the automated tests (this can take a few minutes)...');
 const vitestOut = 'reports/vitest.json';
 // results from an earlier run must never be mistaken for this run's
-for (const f of [vitestOut, 'reports/thermal.json']) rmSync(f, { force: true });
+for (const f of [vitestOut, 'reports/thermal.json', 'reports/predation.json']) rmSync(f, { force: true });
 spawnSync(node, ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${vitestOut}`], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'inherit'] });
 
 interface Assertion {
@@ -55,8 +55,7 @@ const groups: { key: string; label: string; pendingNote?: string }[] = [
   { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
   { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
   { key: 'tests/evolution/thermal', label: 'EVOLUTION: cold and hot populations evolve apart in preferred temperature, beyond random drift' },
-  { key: 'tests/evolution/camouflage', label: 'Evolution: colour comes to match the local biome under predation', pendingNote: 'not built yet: arrives in milestone d' },
-  { key: 'tests/evolution/predation', label: 'Evolution: predators push prey towards speed or defence', pendingNote: 'not built yet: arrives in milestone d' },
+  { key: 'tests/evolution/predation', label: 'EVOLUTION: under predation, prey colours come to match the biome and prey evolve armour/toxins or speed, beyond chance' },
 ];
 if (!existsSync(vitestOut)) {
   add('fail', 'The test runner did not produce results.');
@@ -93,6 +92,20 @@ if (existsSync('reports/thermal.json')) {
     'pending',
     `Temperature test numbers: hot half minus cold half preferred temperature = ${r.divergenceC.map((d) => d.toFixed(1)).join(', ')} °C ` +
       `(3 seeds). With both halves at the same temperature (chance alone): ${r.driftBaselineC.map((d) => d.toFixed(1)).join(', ')} °C. Needed to pass: above ${r.thresholdC.toFixed(1)} °C on average.`,
+  );
+}
+
+if (existsSync('reports/predation.json')) {
+  const r = JSON.parse(readFileSync('reports/predation.json', 'utf8')) as {
+    summary: { seed: number; kills: number; camo: number[]; defense: number[]; speed: number[] }[];
+    chanceCamo: number;
+    chanceDefense: number;
+  };
+  add(
+    'pending',
+    `Predation test numbers (with predators vs without, 3 seeds): colour match ${r.summary.map((x) => `${x.camo[0].toFixed(2)} vs ${x.camo[1].toFixed(2)}`).join(', ')}; ` +
+      `armour/toxins ${r.summary.map((x) => `${x.defense[0].toFixed(3)} vs ${x.defense[1].toFixed(3)}`).join(', ')}; ` +
+      `speed ${r.summary.map((x) => `${x.speed[0].toFixed(2)} vs ${x.speed[1].toFixed(2)}`).join(', ')}. Kills per run: ${r.summary.map((x) => x.kills).join(', ')}.`,
   );
 }
 
