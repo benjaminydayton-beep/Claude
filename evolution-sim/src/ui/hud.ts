@@ -1,4 +1,6 @@
 import { BIOMES, CORE_BIOMES } from '../sim/world/biomes';
+import { TRAITS } from '../sim/traits/traits';
+import { DEATH_LABELS } from '../sim/creatures/store';
 import { SPEEDS, type FrameMessage, type FieldsMessage } from '../sim/protocol';
 import { OVERLAYS, type OverlayMode } from '../render/colors';
 
@@ -7,6 +9,7 @@ export interface HudCallbacks {
   onNewWorld(seedText: string): void;
   onOverlay(mode: OverlayMode): void;
   onVisitBiome(biomeId: number): void;
+  onFindCreature(): void;
 }
 
 export interface HoverInfo {
@@ -42,6 +45,8 @@ export class Hud {
   private lastText = 0;
   private biomeRows = new Map<number, HTMLElement>();
   private chart: HTMLCanvasElement;
+  private popChart: HTMLCanvasElement;
+  private traitRows: HTMLElement[] = [];
 
   constructor(root: HTMLElement, cb: HudCallbacks) {
     this.cb = cb;
@@ -66,6 +71,22 @@ export class Hud {
             <button id="new-world" class="btn">New world</button>
           </div>
           <p class="dim small">The same seed always makes the same world and the same history.</p>
+        </section>
+        <section>
+          <h2>Life</h2>
+          <div class="kv"><span>Creatures alive</span><b id="pop-count"></b></div>
+          <button id="find-creature" class="btn wide">🔍 Find a creature</button>
+          <div class="kv"><span>Born so far</span><b id="pop-births"></b></div>
+          <div class="kv"><span>Died so far</span><b id="pop-deaths"></b></div>
+          <p class="dim small" id="pop-death-detail"></p>
+          <div class="kv"><span>Newest generation</span><b id="pop-gen"></b></div>
+          <canvas id="pop-chart" width="300" height="70"></canvas>
+          <p class="dim small"><span class="key blue"></span> creatures alive over time. Click any creature in the world to inspect it.</p>
+        </section>
+        <section>
+          <h2>Population averages</h2>
+          <table id="traitavg"><thead><tr><th>Trait</th><th title="Average of the founding population">Start</th><th title="Average of everyone alive now">Now</th><th title="How much individuals differ (standard deviation)">Spread</th></tr></thead><tbody></tbody></table>
+          <p class="dim small">Changes here come only from mutation, inheritance and who survives to breed. Nothing pushes them directly.</p>
         </section>
         <section>
           <h2>Map view</h2>
@@ -153,7 +174,17 @@ export class Hud {
       tbody.appendChild(tr);
       this.biomeRows.set(b.id, tr);
     }
+    $('#find-creature').onclick = () => cb.onFindCreature();
     this.chart = $<HTMLCanvasElement>('#chart');
+    this.popChart = $<HTMLCanvasElement>('#pop-chart');
+    const avg = $('#traitavg tbody');
+    for (const t of TRAITS) {
+      const tr = document.createElement('tr');
+      tr.title = t.tradeoff;
+      tr.innerHTML = `<td>${t.label}</td><td class="num start"></td><td class="num now"></td><td class="num sd"></td>`;
+      avg.appendChild(tr);
+      this.traitRows.push(tr);
+    }
     this.sendSpeed(false);
   }
 
@@ -199,10 +230,59 @@ export class Hud {
     const balanced = Math.abs(m.ledgerError) < 1e-6 * Math.max(1, m.ledger.initial);
     $('#ledger').textContent = balanced ? 'balanced ✓' : 'MISMATCH ✗';
     $('#ledger').className = balanced ? 'good' : 'bad';
+    const L = m.ledger;
     $('#ledger-detail').textContent =
-      `Start ${fmt(m.ledger.initial)} + sunlight ${fmt(m.ledger.sunlightIn)} − die-back ${fmt(m.ledger.plantDieoff)} ` +
-      `= ${fmt(m.ledger.initial + m.ledger.sunlightIn - m.ledger.plantDieoff)} eu. Unaccounted: ${m.ledgerError.toExponential(1)} eu.`;
+      `Start ${fmt(L.initial)} + sunlight ${fmt(L.sunlightIn)} + added ${fmt(L.playerAdded)} − plant die-back ${fmt(L.plantDieoff)} ` +
+      `− undigested food ${fmt(L.digestionLoss)} − burned by creatures ${fmt(L.metabolism)} − died ${fmt(L.deathLoss)} ` +
+      `= ${fmt(L.initial + L.sunlightIn + L.playerAdded - L.plantDieoff - L.digestionLoss - L.metabolism - L.deathLoss - L.playerRemoved)} eu in the world. Unaccounted: ${m.ledgerError.toExponential(1)} eu.`;
     this.drawChart(m.history);
+    const p = m.population;
+    $('#pop-count').textContent = fmt(p.count);
+    $('#pop-births').textContent = fmt(p.births);
+    const totalDeaths = p.deaths.reduce((a, b) => a + b, 0);
+    $('#pop-deaths').textContent = fmt(totalDeaths);
+    $('#pop-death-detail').textContent = totalDeaths ? p.deaths.map((d, i) => `${fmt(d)} ${DEATH_LABELS[i]}`).join(' · ') : '';
+    $('#pop-gen').textContent = fmt(p.maxGeneration);
+    TRAITS.forEach((t, i) => {
+      const tr = this.traitRows[i];
+      const now = p.traitMean[i];
+      const start = p.founderMean[i];
+      $('.start', tr).textContent = start !== undefined ? fmt(start, t.digits) : '—';
+      $('.now', tr).textContent = p.count > 0 && now !== undefined ? fmt(now, t.digits) : '—';
+      $('.sd', tr).textContent = p.count > 0 && p.traitSd[i] !== undefined ? `±${fmt(p.traitSd[i], t.digits)}` : '';
+      const change = start ? (now - start) / Math.max(1e-9, t.max - t.min) : 0;
+      tr.classList.toggle('up', p.count > 0 && change > 0.03);
+      tr.classList.toggle('down', p.count > 0 && change < -0.03);
+    });
+    this.drawPopChart(m.history);
+  }
+
+  private drawPopChart(h: Float32Array): void {
+    const cv = this.popChart;
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const W = cv.width;
+    const H = cv.height;
+    g.clearRect(0, 0, W, H);
+    const n = h.length / 4;
+    if (n < 2) return;
+    let max = 1;
+    for (let i = 0; i < n; i++) max = Math.max(max, h[i * 4 + 3]);
+    const t0 = h[0];
+    const t1 = h[(n - 1) * 4];
+    g.strokeStyle = '#6bb6ff';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = ((h[i * 4] - t0) / Math.max(1, t1 - t0)) * (W - 4) + 2;
+      const y = H - 4 - (h[i * 4 + 3] / max) * (H - 14);
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.stroke();
+    g.fillStyle = '#9aa8b6';
+    g.font = '10px system-ui';
+    g.fillText(`max ${fmt(max)}`, 4, 10);
   }
 
   onFields(f: FieldsMessage): void {
@@ -235,15 +315,15 @@ export class Hud {
     const W = cv.width;
     const H = cv.height;
     g.clearRect(0, 0, W, H);
-    const n = h.length / 3;
+    const n = h.length / 4;
     if (n < 2) return;
     const t0 = h[0];
-    const t1 = h[(n - 1) * 3];
+    const t1 = h[(n - 1) * 4];
     let pMin = Infinity;
     let pMax = -Infinity;
     for (let i = 0; i < n; i++) {
-      pMin = Math.min(pMin, h[i * 3 + 1]);
-      pMax = Math.max(pMax, h[i * 3 + 1]);
+      pMin = Math.min(pMin, h[i * 4 + 1]);
+      pMax = Math.max(pMax, h[i * 4 + 1]);
     }
     const pad = (pMax - pMin) * 0.1 + 1;
     const line = (idx: number, lo: number, hi: number, color: string): void => {
@@ -251,8 +331,8 @@ export class Hud {
       g.lineWidth = 1.5;
       g.beginPath();
       for (let i = 0; i < n; i++) {
-        const x = ((h[i * 3] - t0) / Math.max(1, t1 - t0)) * (W - 4) + 2;
-        const y = H - 4 - ((h[i * 3 + idx] - lo) / (hi - lo)) * (H - 8);
+        const x = ((h[i * 4] - t0) / Math.max(1, t1 - t0)) * (W - 4) + 2;
+        const y = H - 4 - ((h[i * 4 + idx] - lo) / (hi - lo)) * (H - 8);
         if (i === 0) g.moveTo(x, y);
         else g.lineTo(x, y);
       }

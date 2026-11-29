@@ -75,3 +75,44 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b2e; }
   #hint { display: none; }
   .brand { display: none; }
 }
+
+.key.blue { background: #6bb6ff; }
+#pop-chart { width: 100%; height: 70px; background: rgba(0, 0, 0, 0.25); border-radius: 6px; margin-top: 6px; }
+#traitavg { width: 100%; border-collapse: collapse; }
+#traitavg td, #traitavg th { padding: 2px 4px; text-align: left; }
+#traitavg th { color: var(--dim); font-weight: 500; font-size: 11px; }
+#traitavg .num { text-align: right; font-variant-numeric: tabular-nums; }
+#traitavg tr.up .now { color: #7fd36b; }
+#traitavg tr.down .now { color: #f0a04b; }
+
+#inspector {
+  position: absolute; top: 52px; left: 8px; bottom: 40px; width: 330px; overflow-y: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px;
+  backdrop-filter: blur(6px);
+}
+#inspector header { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+#inspector .spacer { flex: 1; }
+#inspector h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); margin: 12px 0 6px; }
+#inspector a { color: #8fc8ff; cursor: pointer; text-decoration: underline; }
+.row-bar { display: grid; grid-template-columns: 110px 1fr 74px; align-items: center; gap: 6px; margin: 2px 0; }
+.row-bar .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bar { display: inline-block; height: 7px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; overflow: hidden; width: 100%; }
+.bar > span { display: block; height: 100%; background: #8a9bb0; }
+.bar.hi > span { background: var(--accent); }
+.bar.energy > span { background: #f0c04b; }
+.bar.body > span { background: #c99a6b; }
+.bar.water > span { background: #5fb0ff; }
+.bar.health > span { background: #ff7a7a; }
+.bar.cost > span { background: #f0a04b; }
+.bar.trait > span { background: #9f8fff; }
+#inspector table { width: 100%; border-collapse: collapse; }
+#inspector td { padding: 2px 4px; }
+#inspector td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#inspector .traits td:last-child { width: 70px; }
+#inspector details summary { cursor: pointer; color: var(--dim); margin-top: 10px; }
+.pleio { color: #f0a04b; font-size: 10px; }
+
+@media (max-width: 720px) {
+  #inspector { left: 8px; right: 8px; width: auto; bottom: auto; max-height: 50vh; }
+}
+.btn.wide { width: 100%; margin: 4px 0 6px; }

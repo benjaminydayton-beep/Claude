@@ -20,7 +20,7 @@ describe('plants', () => {
   });
 
   it('regrow from bare ground towards capacity and never exceed it through growth', () => {
-    const sim = new Simulation({ seed: 2, size: 64 });
+    const sim = new Simulation({ seed: 2, size: 64, founders: 0 });
     const p = sim.plants;
     // clear a patch of land and book the removal as player removal so the ledger stays honest
     let removed = 0;

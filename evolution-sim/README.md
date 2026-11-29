@@ -2,7 +2,13 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (a), terrain + biomes + plants.** The world, climate, seasons, day/night and plant growth are in. Creatures arrive in milestone (b). See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
+> **Current stage: milestone (b), creatures with genetics and reproduction.**
+> - The world, climate and plants are in.
+> - So are plant-eating creatures with diploid genomes, recombination, a heritable mutation rate, and gene-weighted decisions.
+> - Creatures eat, drink, breed, grow up and die.
+> - Temperature adaptation and species tracking arrive in milestone (c).
+>
+> See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
 ## How to run it
 
@@ -32,6 +38,7 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Inspect the ground | hover the mouse over it |
 | Fly to a biome | the ◎ button in the Biomes table |
 | Map overlays | "Map view": natural, temperature, moisture, plant food |
+| Inspect a creature | click it. **Follow** keeps the camera on it; ✕ or Esc closes the panel |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
 ## Other commands
@@ -52,6 +59,11 @@ src/sim/       the simulation: pure TypeScript, no graphics. It runs in a backgr
   core/        seeded random numbers, the fixed timestep and calendar, the energy ledger, state hashing
   world/       terrain generation, biome table and classifier, climate (drift, seasons, day/night)
   ecology/     plants (and later corpses and soil)
+  traits/      THE TRAIT REGISTRY: every trait's genes, range, cost and trade-off
+  genetics/    diploid genome, gametes with crossover, mutation, genetic distance
+  creatures/   creature storage (one typed array per field), body rules, the population loop
+  behavior/    needs and the gene-weighted utility AI (what to do next), movement
+  spatial/     the spatial hash for "who is near me?" without checking every pair
   stats/       history sampling for charts
   Simulation.ts  the one entry point
   protocol.ts    the messages exchanged with the browser page
@@ -74,6 +86,11 @@ bench/  e2e/  scripts/check.ts
   - **Seasons** are stronger in the north. Day and night add a ±3 °C daily swing.
 - **Biomes.** Every 200 ticks, each cell is classified from its long-term temperature, moisture and elevation, using a Whittaker-style chart. When the climate drifts, biome borders really move.
 - **Plants.** Each cell holds edible plant energy that regrows logistically towards a capacity. The capacity depends on the biome, on rainfall compared with normal, and on the season. Cold slows growth, and plants die back in winter.
+- **Creatures.**
+  - **Genome.** Every creature has two copies (alleles) of about 30 genes on 4 chromosomes. Each trait is calculated from several genes (polygenic), and some genes feed several traits (pleiotropic).
+  - **Breeding.** Each parent passes on one shuffled copy per chromosome, with crossovers. Each allele can then mutate. How likely that is depends on the parent's own mutation-rate gene.
+  - **Body.** Creatures burn energy every second. The cost depends on their body size, metabolism, senses, lifespan and swimming, plus movement. They refill by grazing (plants), drink at lakes and wetlands, grow up, breed, and die of hunger, thirst, old age or drowning.
+  - **Decisions.** Every quarter-second each creature scores its options: graze, drink, look for a mate, explore, rest. Each score is *drive (a gene) × need × possibility*, and the best option wins. The inspector shows the scores.
 - **Energy ledger.**
   - Energy can only enter through sunlight, which is booked as plants grow. Every loss is booked too.
   - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.
@@ -88,4 +105,23 @@ The legend, biome table, hover info, overlays, plant growth and tests all read t
 
 ## How to add a trait
 
-Traits arrive in milestone (b). This section will then explain the single trait registry: one entry plus its cost function.
+1. Add one entry to `TRAITS` in `src/sim/traits/traits.ts`:
+
+```ts
+{
+  key: 'horns', label: 'Horn size', unit: 'cm', category: 'body', digits: 1,
+  genes: [{ gene: 'horn1', weight: 1 }, { gene: 'horn2', weight: 1 }, { gene: 'growth', weight: 0.3 }],
+  min: 0, max: 30, founder: 2,
+  upkeep: (v, c) => 0.002 * v * c.mass,   // energy cost per second
+  tradeoff: 'Bigger horns win fights but are heavy to carry.',
+},
+```
+
+New gene names (`horn1`, `horn2`) are added to the genome automatically. Listing an existing gene (`growth`) makes that gene pleiotropic. Everything below then picks the trait up automatically:
+- inheritance and mutation
+- the energy cost (and the inspector's energy budget)
+- the inspector's trait list
+- population averages
+- genetic distance
+
+2. If the trait should *do* something, read it where it matters, for example `s.trait(slot, T.horns)` in the combat code. A trait with a cost but no effect is simply selected away, and the population averages will show that.

@@ -46,7 +46,9 @@ const groups: { key: string; label: string; pendingNote?: string }[] = [
   { key: 'tests/unit/rng', label: 'Seeded random numbers' },
   { key: 'tests/unit/world', label: 'World generation, biomes and climate' },
   { key: 'tests/unit/plants', label: 'Plant growth' },
-  { key: 'tests/unit/genetics', label: 'Genetics and recombination', pendingNote: 'not built yet: arrives in milestone b' },
+  { key: 'tests/unit/genetics', label: 'Genetics: inheritance, recombination, mutation rate, trait registry' },
+  { key: 'tests/unit/spatial', label: 'Neighbour search (spatial hash) matches a full check' },
+  { key: 'tests/unit/population', label: 'Creatures live, breed and die sensibly' },
   { key: 'tests/unit/species', label: 'Species clustering', pendingNote: 'not built yet: arrives in milestone c' },
   { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
   { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
@@ -89,7 +91,11 @@ const bench = runBench(3);
 writeFileSync('reports/bench.json', JSON.stringify(bench, null, 2));
 for (const r of bench) {
   if (r.note) add('pending', `Speed with ${r.label}: ${r.note.replace(/\.$/, '').toLowerCase()}.`);
-  else add(r.ticksPerSecond > 0 ? 'pass' : 'fail', `Speed, ${r.label.toLowerCase()}: ${Math.round(r.ticksPerSecond).toLocaleString('en-US')} ticks per second (the simulation alone could run at up to ${Math.round(r.maxSpeed)}x).`);
+  else
+    add(
+      r.ticksPerSecond > 0 ? 'pass' : 'fail',
+      `Speed, ${r.label.toLowerCase()}${r.creatures ? ` (${r.creatures} alive on average while measuring)` : ''}: ${Math.round(r.ticksPerSecond).toLocaleString('en-US')} ticks per second, so the simulation alone could run at up to ${Math.round(r.maxSpeed)}x.`,
+    );
 }
 
 // 4. visual

@@ -1,8 +1,9 @@
 import './ui/style.css';
 import { Renderer } from './render/Renderer';
 import { Hud, type HoverInfo } from './ui/hud';
+import { Inspector } from './ui/inspector';
 import { seedFromText } from './sim/core/rng';
-import type { FromWorker, ToWorker, FieldsMessage, WorldMessage, FrameMessage } from './sim/protocol';
+import { RENDER_STRIDE, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
 import type { OverlayMode } from './render/colors';
 
 /** Test/debug hook used by the automated browser check (e2e/visual.ts). */
@@ -19,6 +20,12 @@ interface EvoDebug {
   biomeCellCounts(): number[];
   plantInstances(): number;
   isFlying(): boolean;
+  creatureCount(): number;
+  /** Screen position of some drawn creature near the screen centre (for click tests). */
+  someCreatureOnScreen(): { id: number; x: number; y: number } | null;
+  selectCreature(id: number): void;
+  flyToCreature(id: number): boolean;
+  inspectorText(): string;
 }
 declare global {
   interface Window {
@@ -53,6 +60,28 @@ const debug: EvoDebug = {
   },
   plantInstances: () => renderer.plantInstanceCount(),
   isFlying: () => renderer.flying,
+  creatureCount: () => renderer.creatures.count(),
+  someCreatureOnScreen: () => {
+    if (!lastFrame) return null;
+    let best: { id: number; x: number; y: number } | null = null;
+    let bestD = Infinity;
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    for (let i = 0; i < lastFrame.creatureCount; i++) {
+      const id = lastFrame.creatures[i * RENDER_STRIDE];
+      const p = renderer.creatureScreenPos(id);
+      if (!p) continue;
+      const d = (p.x - cx) ** 2 + (p.y - cy) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = { id, ...p };
+      }
+    }
+    return best;
+  },
+  selectCreature: (id) => select(id),
+  flyToCreature: (id) => renderer.flyToCreature(id),
+  inspectorText: () => document.getElementById('inspector')?.textContent ?? '',
 };
 window.__evo = debug;
 window.addEventListener('error', (e) => debug.errors.push(String(e.message)));
@@ -66,9 +95,49 @@ const hud = new Hud(app, {
   onNewWorld: (seedText) => startWorld(seedText),
   onOverlay: (mode) => renderer.setOverlay(mode),
   onVisitBiome: (id) => visitBiome(id),
+  onFindCreature: () => findCreature(),
 });
 
+/** Fly to a random living creature and select it. */
+let findCounter = 0;
+function findCreature(): void {
+  if (!lastFrame || lastFrame.creatureCount === 0) return;
+  // step through creatures in a scattered order so repeated clicks visit different herds
+  findCounter = (findCounter + 7919) % lastFrame.creatureCount;
+  const id = lastFrame.creatures[findCounter * RENDER_STRIDE];
+  if (renderer.flyToCreature(id)) select(id);
+}
+let introFlightDone = false;
+
+const inspector = new Inspector(app, {
+  onClose: () => select(-1),
+  onSelect: (id) => {
+    select(id);
+    renderer.flyToCreature(id);
+  },
+  onFollow: (on) => {
+    renderer.follow = on;
+  },
+});
+
+/** Select a creature by id (-1 = none) and start polling the worker for its details. */
+let selectedId = -1;
+let lastInspect = 0;
+function select(id: number): void {
+  selectedId = id;
+  renderer.creatures.selectedId = id;
+  if (id < 0) {
+    inspector.hide();
+    renderer.follow = false;
+  } else {
+    send({ t: 'inspect', id });
+    lastInspect = performance.now();
+  }
+}
+
 function startWorld(seedText: string): void {
+  select(-1);
+  introFlightDone = false;
   const text = seedText.trim() || String(Math.floor(Math.random() * 1e6));
   hud.setSeed(text);
   debug.ready = false;
@@ -116,8 +185,20 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       hud.onFields(m);
       if (!debug.ready) debug.ready = true;
       break;
+    case 'inspect':
+      if (m.id !== selectedId) break;
+      if (m.report) inspector.show(m.report);
+      else inspector.showDead(m.id);
+      break;
     case 'frame':
       lastFrame = m;
+      renderer.creatures.update(m.creatures, m.creatureCount);
+      // on a new world, start the camera near a herd so creatures are visible straight away
+      if (!introFlightDone && m.creatureCount > 0 && debug.ready) {
+        introFlightDone = true;
+        const id = m.creatures[Math.floor(m.creatureCount / 2) * RENDER_STRIDE];
+        setTimeout(() => renderer.flyToCreature(id, 90), 300);
+      }
       debug.tick = m.tick;
       debug.timeOfDay = m.calendar.timeOfDay;
       break;
@@ -167,6 +248,23 @@ function updateHover(): void {
   hud.setHover(info, hoverPending.x, hoverPending.y);
 }
 
+// click a creature to inspect it (a click, not the end of a camera drag)
+let downAt: { x: number; y: number } | null = null;
+canvas.addEventListener('pointerdown', (e) => {
+  downAt = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (!downAt || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
+  downAt = null;
+  if (moved > 5) return;
+  const id = renderer.pickCreature(e.clientX, e.clientY);
+  if (id >= 0) select(id);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') select(-1);
+});
+
 let hoverFrame = 0;
 function animate(): void {
   requestAnimationFrame(animate);
@@ -175,6 +273,10 @@ function animate(): void {
     hud.onFrame(lastFrame, renderer.fps);
   }
   if (++hoverFrame % 4 === 0) updateHover();
+  if (selectedId >= 0 && performance.now() - lastInspect > 300) {
+    send({ t: 'inspect', id: selectedId });
+    lastInspect = performance.now();
+  }
   renderer.frame();
   debug.fps = renderer.fps;
 }

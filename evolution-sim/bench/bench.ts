@@ -15,28 +15,39 @@ export interface BenchResult {
   note?: string;
 }
 
-function measure(sim: Simulation, seconds: number): number {
-  sim.step(200); // warm up the JIT
+/**
+ * Ticks per second, and the average number of creatures alive while measuring.
+ * Runs for `seconds` of wall time, or `maxTicks` ticks if that comes first (keeps a booming
+ * population close to its starting size).
+ */
+function measure(sim: Simulation, seconds: number, maxTicks = Infinity): { tps: number; avgPop: number } {
+  sim.step(60); // warm up the JIT
   const start = performance.now();
   let ticks = 0;
-  while (performance.now() - start < seconds * 1000) {
-    sim.step(50);
-    ticks += 50;
+  let pop = 0;
+  while (performance.now() - start < seconds * 1000 && ticks < maxTicks) {
+    sim.step(10);
+    ticks += 10;
+    pop += sim.population.store.count;
   }
-  return ticks / ((performance.now() - start) / 1000);
+  return { tps: ticks / ((performance.now() - start) / 1000), avgPop: (pop * 10) / Math.max(1, ticks) };
 }
 
+/**
+ * Each creature row starts with that many founders and measures for a short window, so the
+ * population stays close to the target (the average actually alive is reported too).
+ */
 export function runBench(seconds = 3): BenchResult[] {
   const results: BenchResult[] = [];
-  const tps = measure(new Simulation({ seed: 1 }), seconds);
-  results.push({ label: 'World only (terrain, climate, plants)', creatures: 0, ticksPerSecond: tps, maxSpeed: tps / TICKS_PER_SECOND });
+  const world = measure(new Simulation({ seed: 1, founders: 0 }), seconds);
+  results.push({ label: 'World only (terrain, climate, plants)', creatures: null, ticksPerSecond: world.tps, maxSpeed: world.tps / TICKS_PER_SECOND });
   for (const n of [500, 2000, 5000]) {
+    const r = measure(new Simulation({ seed: 1, founders: n }), seconds, 300);
     results.push({
       label: `${n.toLocaleString('en-US')} creatures`,
-      creatures: n,
-      ticksPerSecond: 0,
-      maxSpeed: 0,
-      note: 'Creatures arrive in milestone b; this row is measured from then on.',
+      creatures: Math.round(r.avgPop),
+      ticksPerSecond: r.tps,
+      maxSpeed: r.tps / TICKS_PER_SECOND,
     });
   }
   return results;
@@ -48,6 +59,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   writeFileSync('reports/bench.json', JSON.stringify(results, null, 2));
   for (const r of results) {
     if (r.note) console.log(`${r.label}: not measured yet. ${r.note}`);
-    else console.log(`${r.label}: ${Math.round(r.ticksPerSecond).toLocaleString('en-US')} ticks/sec (simulation alone could run at up to ${Math.round(r.maxSpeed)}x)`);
+    else console.log(`${r.label} (average ${r.creatures} alive while measuring): ${Math.round(r.ticksPerSecond).toLocaleString('en-US')} ticks/sec (simulation alone could run at up to ${Math.round(r.maxSpeed)}x)`);
   }
 }

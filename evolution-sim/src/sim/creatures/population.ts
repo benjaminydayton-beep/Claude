@@ -1,0 +1,312 @@
+import type { Rng } from '../core/rng';
+import { DT as DT_, DAY_TICKS as DAY_TICKS_ } from '../core/clock';
+import type { EnergyLedger } from '../core/ledger';
+import { T, TRAIT_COUNT as TC } from '../traits/traits';
+import { makeChild, makeFounder } from '../genetics/genetics';
+import { Action, DeathCause, CreatureStore } from './store';
+import * as P from './physiology';
+import {
+  adultMass, maxReserve, terrainCost, refreshBody,
+} from './physiology';
+
+// imported constants copied to locals: this loop runs for every creature every tick
+const DT = DT_;
+const DAY_TICKS = DAY_TICKS_;
+const { ENERGY_PER_KG, PLANT_EFFICIENCY, PLANT_WATER, THIRST_RATE, DEHYDRATION_DAMAGE, OLD_AGE_DAMAGE, DROWNING_DAMAGE, SALT_DRINK_SWIM } = P;
+const TRAIT_COUNT = TC;
+const METAB = T.metabolism;
+const SWIM = T.swimming;
+const LIFESPAN = T.lifespan;
+import { decide, move, isWilling, DECIDE_EVERY, type BehaviorContext } from '../behavior/behavior';
+import { SpatialHash } from '../spatial/hash';
+import { BIOMES } from '../world/biomes';
+import type { World } from '../world/World';
+import type { WaterMap } from '../world/water';
+import type { Plants } from '../ecology/plants';
+
+/** Health lost per second while starving (energy reserve empty). */
+const STARVATION_DAMAGE = 1 / 15;
+const HEAL_RATE = 0.02;
+/** Juvenile growth: fraction of adult body energy built per second at metabolism 1. */
+const GROWTH_RATE = 0.025;
+/** Hydration restored per second while drinking. */
+const DRINK_RATE = 0.5;
+
+interface PendingBirth {
+  a: number;
+  b: number;
+  energy: number;
+}
+
+export interface PopulationCounters {
+  births: number;
+  deaths: number[];
+  mutations: number;
+}
+
+/**
+ * Runs every creature each tick: decisions, movement, eating, drinking, mating, body upkeep,
+ * growth, ageing, births and deaths. All energy changes go through the ledger.
+ */
+export class Population {
+  readonly store = new CreatureStore();
+  readonly hash: SpatialHash;
+  readonly counters: PopulationCounters = { births: 0, deaths: [0, 0, 0, 0], mutations: 0 };
+  private ctx: BehaviorContext;
+  private geneticsRng: Rng;
+  private births: PendingBirth[] = [];
+  private dead: number[] = [];
+
+  constructor(world: World, water: WaterMap, plants: Plants, behaviorRng: Rng, geneticsRng: Rng) {
+    this.hash = new SpatialHash(world.extent, 8);
+    this.geneticsRng = geneticsRng;
+    this.ctx = { store: this.store, world, water, plants, hash: this.hash, rng: behaviorRng };
+  }
+
+  /** Total energy held in living creatures (reserve + body). */
+  energyStock(): number {
+    const s = this.store;
+    let e = 0;
+    for (let i = 0; i < s.end; i++) if (s.alive[i]) e += s.energy[i] + s.body[i];
+    return e;
+  }
+
+  /**
+   * Place `count` founders of the simple base template near (x, y). Returns the energy created,
+   * which the caller books (initial stock at world creation, or player-added later).
+   */
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number): number {
+    const s = this.store;
+    const w = this.ctx.world;
+    let energy = 0;
+    for (let i = 0; i < count; i++) {
+      let px = x;
+      let py = y;
+      for (let tries = 0; tries < 20; tries++) {
+        px = x + (rng.next() - 0.5) * 16;
+        py = y + (rng.next() - 0.5) * 16;
+        const c = w.cellIndex(px, py);
+        if (!BIOMES[w.biome[c]].water && !BIOMES[w.biome[c]].barrier) break;
+      }
+      const slot = s.allocate();
+      makeFounder(s, slot, rng);
+      s.x[slot] = Math.min(w.extent - 1, Math.max(1, px));
+      s.y[slot] = Math.min(w.extent - 1, Math.max(1, py));
+      s.heading[slot] = rng.next() * Math.PI * 2;
+      s.body[slot] = adultMass(s, slot) * ENERGY_PER_KG;
+      s.energy[slot] = 0.6 * maxReserve(s, slot);
+      s.hydration[slot] = 0.7 + 0.3 * rng.next();
+      s.health[slot] = 1;
+      const lifeTicks = s.trait(slot, T.lifespan) * DAY_TICKS;
+      s.age[slot] = Math.floor(rng.next() * 0.4 * lifeTicks);
+      s.birthTick[slot] = tick;
+      s.matingCooldown[slot] = Math.floor(rng.next() * DAY_TICKS * 0.3);
+      s.action[slot] = Action.Explore;
+      refreshBody(s, slot, true);
+      energy += s.energy[slot] + s.body[slot];
+    }
+    return energy;
+  }
+
+  step(tick: number, ledger: EnergyLedger): void {
+    const s = this.store;
+    const ctx = this.ctx;
+    const w = ctx.world;
+    const plant = ctx.plants.biomass;
+    this.hash.rebuild(s);
+    for (let i = 0; i < s.end; i++) s.willing[i] = s.alive[i] && isWilling(s, i) ? 1 : 0;
+    let metabolism = 0;
+    let digestion = 0;
+    let deathLoss = 0;
+
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      // ---- decide (staggered) ----
+      if ((i + tick) % DECIDE_EVERY === 0) decide(ctx, i);
+      // ---- move ----
+      const arrived = move(ctx, i);
+      const cell = w.cellIndex(s.x[i], s.y[i]);
+      const act = s.action[i];
+      let done = false;
+      // ---- act ----
+      if (act === Action.Graze) {
+        const room = maxReserve(s, i) - s.energy[i];
+        if (plant[cell] > 0.5 && room > 0) {
+          const bite = Math.min(s.biteRate[i] * DT, plant[cell], room / PLANT_EFFICIENCY);
+          plant[cell] -= bite;
+          s.energy[i] += bite * PLANT_EFFICIENCY;
+          digestion += bite * (1 - PLANT_EFFICIENCY);
+          // juicy plants also quench a little thirst
+          s.hydration[i] = Math.min(1, s.hydration[i] + bite * PLANT_WATER * w.moisture[cell]);
+          s.moving[i] = 0;
+          s.moveCost[i] = 0;
+          s.tx[i] = s.x[i];
+          s.ty[i] = s.y[i];
+          if (s.energy[i] >= 0.97 * maxReserve(s, i)) done = true;
+        } else if (arrived) done = true;
+      } else if (act === Action.Drink) {
+        if (ctx.water.canDrink(cell, s.traits[i * TRAIT_COUNT + SWIM] >= SALT_DRINK_SWIM)) {
+          s.hydration[i] = Math.min(1, s.hydration[i] + DRINK_RATE * DT);
+          s.waterMemory[i] = cell;
+          s.moving[i] = 0;
+          s.moveCost[i] = 0;
+          s.tx[i] = s.x[i];
+          s.ty[i] = s.y[i];
+          if (s.hydration[i] >= 0.98) done = true;
+        } else if (arrived) done = true;
+      } else if (act === Action.SeekMate) {
+        const m = s.target[i];
+        if (m >= 0 && s.alive[m]) {
+          const dx = s.x[m] - s.x[i];
+          const dy = s.y[m] - s.y[i];
+          if (dx * dx + dy * dy < 2.25) {
+            if (isWilling(s, i) && isWilling(s, m)) this.mate(i, m);
+            done = true;
+          }
+        } else if (arrived) done = true;
+      } else if (act === Action.Explore) {
+        if (arrived) done = true;
+      }
+      if (done) {
+        s.boredom[i] = 0;
+        decide(ctx, i);
+      } else if (s.boredom[i] < 60000) s.boredom[i]++;
+
+      // ---- body upkeep ----
+      const tb = i * TRAIT_COUNT;
+      const met = s.traits[tb + METAB];
+      const cost = (s.upkeepRate[i] + s.moveCost[i]) * DT;
+      metabolism += cost;
+      s.energy[i] -= cost;
+      let starving = false;
+      if (s.energy[i] < 0) {
+        // burn body tissue to cover the deficit
+        s.body[i] += s.energy[i];
+        s.energy[i] = 0;
+        starving = true;
+      }
+      // ---- growth ----
+      const adultBody = adultMass(s, i) * ENERGY_PER_KG;
+      const maxE = maxReserve(s, i);
+      if (s.body[i] < adultBody && s.energy[i] > 0.15 * maxE) {
+        const g = Math.min(GROWTH_RATE * adultBody * met * DT, s.energy[i] - 0.15 * maxE, adultBody - s.body[i]);
+        s.energy[i] -= g;
+        s.body[i] += g;
+      }
+      // ---- water, health, age ----
+      s.hydration[i] = Math.max(0, s.hydration[i] - THIRST_RATE * (0.7 + 0.3 * met) * DT);
+      const lifeTicks = s.traits[tb + LIFESPAN] * DAY_TICKS;
+      const drowning = terrainCost(w.biome[cell], s.traits[tb + SWIM]) === Infinity;
+      let damage = 0;
+      if (starving) damage += STARVATION_DAMAGE;
+      if (s.hydration[i] <= 0) damage += DEHYDRATION_DAMAGE;
+      if (s.age[i] > lifeTicks) damage += OLD_AGE_DAMAGE;
+      if (drowning) damage += DROWNING_DAMAGE;
+      if (damage > 0) s.health[i] -= damage * DT;
+      else if (s.hydration[i] > 0.3 && s.energy[i] > 0.2 * maxE) s.health[i] = Math.min(1, s.health[i] + HEAL_RATE * DT);
+      s.age[i]++;
+      if (s.matingCooldown[i] > 0) s.matingCooldown[i]--;
+      if (s.body[i] <= 1 || s.health[i] <= 0) {
+        const cause = drowning ? DeathCause.Drowned : starving || s.body[i] <= 1 ? DeathCause.Starved : s.hydration[i] <= 0 ? DeathCause.Thirst : DeathCause.OldAge;
+        this.counters.deaths[cause]++;
+        deathLoss += Math.max(0, s.energy[i]) + Math.max(0, s.body[i]);
+        s.energy[i] = 0;
+        s.body[i] = 0;
+        s.alive[i] = 0;
+        // the slot is freed after births, so a newborn never overwrites a parent it is copying
+        this.dead.push(i);
+      }
+    }
+    ledger.metabolism += metabolism;
+    ledger.digestionLoss += digestion;
+    ledger.deathLoss += deathLoss;
+    this.applyBirths(tick, ledger);
+    for (const d of this.dead) this.store.release(d);
+    this.dead.length = 0;
+  }
+
+  /** Parents a (initiator) and b pay for a litter; the young are created after the main loop. */
+  private mate(a: number, b: number): void {
+    const s = this.store;
+    const per = s.trait(a, T.investment) * adultMass(s, a) * ENERGY_PER_KG;
+    let n = Math.max(1, Math.min(8, Math.round(s.trait(a, T.litter))));
+    const canPay = (p: number, amount: number): boolean => s.energy[p] - amount >= 0.15 * maxReserve(s, p);
+    while (n > 0 && !(canPay(a, (n * per) / 2) && canPay(b, (n * per) / 2))) n--;
+    const cooldown = (p: number, paid: number): number => Math.round(DAY_TICKS * (0.25 + (1.5 * paid) / (adultMass(s, p) * ENERGY_PER_KG)));
+    if (n === 0) {
+      s.matingCooldown[a] = Math.round(DAY_TICKS * 0.1);
+      return;
+    }
+    const half = (n * per) / 2;
+    s.energy[a] -= half;
+    s.energy[b] -= half;
+    s.matingCooldown[a] = cooldown(a, half);
+    s.matingCooldown[b] = cooldown(b, half);
+    for (let k = 0; k < n; k++) this.births.push({ a, b, energy: per });
+  }
+
+  private applyBirths(tick: number, ledger: EnergyLedger): void {
+    if (this.births.length === 0) return;
+    const rng = this.geneticsRng;
+    for (const p of this.births) {
+      const child = this.store.allocate(); // may grow (replace) the arrays, so re-read them below
+      const s = this.store;
+      this.counters.mutations += makeChild(s, p.a, p.b, child, rng);
+      this.counters.births++;
+      s.children[p.a]++;
+      s.children[p.b]++;
+      const adultBody = adultMass(s, child) * ENERGY_PER_KG;
+      s.body[child] = Math.min(0.75 * p.energy, 0.95 * adultBody);
+      const reserve = Math.min(p.energy - s.body[child], maxReserve(s, child));
+      s.energy[child] = reserve;
+      // anything the newborn cannot hold is lost as heat (rare: only for huge investments)
+      ledger.metabolism += p.energy - s.body[child] - reserve;
+      s.x[child] = Math.min(this.ctx.world.extent - 1, Math.max(1, s.x[p.a] + (rng.next() - 0.5)));
+      s.y[child] = Math.min(this.ctx.world.extent - 1, Math.max(1, s.y[p.a] + (rng.next() - 0.5)));
+      s.heading[child] = rng.next() * Math.PI * 2;
+      s.hydration[child] = Math.min(s.hydration[p.a], s.hydration[p.b], 1);
+      s.health[child] = 1;
+      s.birthTick[child] = tick;
+      s.generation[child] = Math.max(s.generation[p.a], s.generation[p.b]) + 1;
+      s.parentA[child] = s.id[p.a];
+      s.parentB[child] = s.id[p.b];
+      s.action[child] = Action.Rest;
+      refreshBody(s, child, true);
+      // young learn where their parent drinks
+      s.waterMemory[child] = s.waterMemory[p.a] >= 0 ? s.waterMemory[p.a] : s.waterMemory[p.b];
+    }
+    this.births.length = 0;
+  }
+
+  /** Mean and standard deviation of every trait over living creatures. */
+  traitStats(): { mean: Float64Array; sd: Float64Array; n: number } {
+    const s = this.store;
+    const mean = new Float64Array(TRAIT_COUNT);
+    const sq = new Float64Array(TRAIT_COUNT);
+    let n = 0;
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      n++;
+      for (let t = 0; t < TRAIT_COUNT; t++) {
+        const v = s.traits[i * TRAIT_COUNT + t];
+        mean[t] += v;
+        sq[t] += v * v;
+      }
+    }
+    const sd = new Float64Array(TRAIT_COUNT);
+    for (let t = 0; t < TRAIT_COUNT; t++) {
+      if (n > 0) {
+        mean[t] /= n;
+        sd[t] = Math.sqrt(Math.max(0, sq[t] / n - mean[t] * mean[t]));
+      }
+    }
+    return { mean, sd, n };
+  }
+
+  maxGeneration(): number {
+    const s = this.store;
+    let g = 0;
+    for (let i = 0; i < s.end; i++) if (s.alive[i] && s.generation[i] > g) g = s.generation[i];
+    return g;
+  }
+}

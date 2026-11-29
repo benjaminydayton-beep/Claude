@@ -85,7 +85,7 @@ describe('climate', () => {
   });
 
   it('drift stays within a few degrees over many years', () => {
-    const sim = new Simulation({ seed: 8, size: 32 });
+    const sim = new Simulation({ seed: 8, size: 32, founders: 0 });
     let maxAbs = 0;
     for (let i = 0; i < 400; i++) {
       sim.climate.stepDrift();

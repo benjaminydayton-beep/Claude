@@ -1,0 +1,107 @@
+import { B, BIOMES as BIOMES_ } from '../world/biomes';
+import { TRAITS, TRAIT_COUNT as TC, T } from '../traits/traits';
+import type { CreatureStore } from './store';
+
+// trait indices copied into local constants: these functions run thousands of times per tick
+const SIZE = T.size;
+const SPEED = T.speed;
+const METAB = T.metabolism;
+const TRAIT_COUNT = TC;
+const UPKEEP_FNS = TRAITS.map((t) => t.upkeep ?? null);
+const DEEP = B.DEEP_OCEAN;
+const WATER_BIOME = BIOMES_.map((b) => b.water);
+const MOVE_COSTS = BIOMES_.map((b) => b.moveCost);
+
+/**
+ * Body rules shared by behaviour, reproduction and the inspector. All rates are per sim-second.
+ * These constants set how harsh the world is; they never favour a particular trait value.
+ */
+/** Energy stored in one kg of body tissue, eu. */
+export const ENERGY_PER_KG = 100;
+/** Maximum energy reserve per kg of adult body, eu. */
+export const RESERVE_PER_KG = 60;
+/** Plant food a 1 kg, metabolism-1 creature can bite per second, eu. */
+export const BITE_RATE = 3;
+/** Fraction of plant energy a plant-eater absorbs (the rest is lost as heat/waste). */
+export const PLANT_EFFICIENCY = 0.6;
+/** Base top speed, m/s, at speed trait 1. */
+export const BASE_SPEED = 2.5;
+/** Movement energy: eu per second per kg per (m/s)². */
+export const MOVE_COST = 0.06;
+/** Hydration lost per second (1 = full) at metabolism 1: about 150 s (2.5 min) without water. */
+export const THIRST_RATE = 1 / 150;
+/** Hydration gained per eu of plant eaten, at moisture 1 (juicy plants in wet places quench thirst). */
+export const PLANT_WATER = 0.009;
+/** Health lost per second while dehydrated, while past lifespan, while drowning. */
+export const DEHYDRATION_DAMAGE = 1 / 20;
+export const OLD_AGE_DAMAGE = 1 / 30;
+export const DROWNING_DAMAGE = 1 / 6;
+/** Below this swimming ability a creature cannot enter deep water at all. */
+export const DEEP_WATER_SWIM = 0.6;
+/** Swimmers above this can drink salt water. */
+export const SALT_DRINK_SWIM = 0.5;
+
+export function adultMass(s: CreatureStore, slot: number): number {
+  return s.traits[slot * TRAIT_COUNT + SIZE];
+}
+
+/** Current body mass, kg (juveniles grow into their adult mass). */
+export function currentMass(s: CreatureStore, slot: number): number {
+  return s.body[slot] * 0.01; // ÷ ENERGY_PER_KG (100)
+}
+
+export function maxReserve(s: CreatureStore, slot: number): number {
+  return RESERVE_PER_KG * Math.max(0.2, currentMass(s, slot));
+}
+
+/** Grown up (able to breed) at this fraction of adult body mass. */
+export const MATURE_FRACTION = 0.6;
+
+export function isMature(s: CreatureStore, slot: number): boolean {
+  return s.body[slot] >= MATURE_FRACTION * adultMass(s, slot) * ENERGY_PER_KG;
+}
+
+/** Movement energy multiplier for a creature with swimming ability `swim` in cell biome b. */
+export function terrainCost(b: number, swim: number): number {
+  if (WATER_BIOME[b]) {
+    if (b === DEEP && swim < DEEP_WATER_SWIM) return Infinity;
+    return 1 + 4 * (1 - swim) * (1 - swim);
+  }
+  return MOVE_COSTS[b] * (1 + 1.5 * swim * swim);
+}
+
+/** Top speed in m/s on terrain with the given cost multiplier. */
+export function topSpeed(s: CreatureStore, slot: number, cost: number): number {
+  const met = s.traits[slot * TRAIT_COUNT + METAB];
+  return (BASE_SPEED * s.traits[slot * TRAIT_COUNT + SPEED] * (0.85 + 0.15 * Math.sqrt(met))) / Math.sqrt(cost);
+}
+
+/** Per-trait upkeep in eu/s for a creature, written into out (indexed like TRAITS). Returns the total. */
+export function upkeep(s: CreatureStore, slot: number, out?: Float32Array): number {
+  const ctx = { mass: Math.max(0.05, currentMass(s, slot)) };
+  let total = 0;
+  const base = slot * TRAIT_COUNT;
+  for (let t = 0; t < TRAIT_COUNT; t++) {
+    const f = UPKEEP_FNS[t];
+    const v = f ? f(s.traits[base + t], ctx) : 0;
+    if (out) out[t] = v;
+    total += v;
+  }
+  return total;
+}
+
+/** Bite size per second (raw plant energy). */
+export function biteRate(s: CreatureStore, slot: number): number {
+  // small (young) animals eat relatively more for their size
+  return BITE_RATE * Math.pow(Math.max(0.05, currentMass(s, slot)), 0.6) * Math.sqrt(s.traits[slot * TRAIT_COUNT + METAB]);
+}
+
+/** Refresh the cached upkeep and bite rate if body mass changed by more than 2 % (or forced). */
+export function refreshBody(s: CreatureStore, slot: number, force = false): void {
+  const m = currentMass(s, slot);
+  const old = s.cachedMass[slot];
+  if (!force && old > 0 && Math.abs(m - old) < 0.02 * old) return;
+  s.cachedMass[slot] = m;
+  s.upkeepRate[slot] = upkeep(s, slot);
+  s.biteRate[slot] = biteRate(s, slot);
+}

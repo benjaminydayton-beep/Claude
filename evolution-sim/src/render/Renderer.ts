@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TerrainMesh, WATER_LEVEL } from './terrain';
 import { WaterMesh } from './water';
 import { PlantProps } from './plants';
+import { CreatureLayer } from './creatures';
 import type { OverlayMode, CellFields } from './colors';
 import type { WorldMessage } from '../sim/protocol';
 
@@ -19,6 +20,9 @@ export class Renderer {
   terrain: TerrainMesh | null = null;
   private water: WaterMesh | null = null;
   private plants: PlantProps | null = null;
+  readonly creatures = new CreatureLayer();
+  /** When set, the camera keeps the selected creature in view. */
+  follow = false;
   private sun = new THREE.DirectionalLight(0xfff1dd, 2.2);
   private hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4a35, 1.0);
   private skyColor = new THREE.Color();
@@ -48,7 +52,7 @@ export class Renderer {
     this.controls.screenSpacePanning = false;
     this.controls.listenToKeyEvents(window);
     this.controls.keyPanSpeed = 25;
-    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.creatures.group);
     this.scene.fog = new THREE.Fog(SKY_DAY.getHex(), 400, 1100);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -61,6 +65,8 @@ export class Renderer {
     this.water = new WaterMesh(this.extent);
     this.plants = new PlantProps(this.terrain);
     this.scene.add(this.terrain.mesh, this.water.mesh, this.plants.group);
+    this.creatures.setTerrain(this.terrain);
+    this.follow = false;
     this.fields = null;
     this.propsBiomeVersion = -1;
     const c = this.extent / 2;
@@ -123,6 +129,33 @@ export class Renderer {
     this.flight = { from: this.controls.target.clone(), to, camFrom: this.camera.position.clone(), camTo, t: 0 };
   }
 
+  /** Id of the creature under a screen point, or -1. */
+  pickCreature(clientX: number, clientY: number): number {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    return this.creatures.pick(ray);
+  }
+
+  /** Screen position of a creature (for tests), or null if not drawn. */
+  creatureScreenPos(id: number): { x: number; y: number } | null {
+    const p = this.creatures.positionOf(id);
+    if (!p) return null;
+    p.y += 0.6;
+    p.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+  }
+
+  /** Fly to a creature if it is drawn. */
+  flyToCreature(id: number, distance = 22): boolean {
+    const p = this.creatures.positionOf(id);
+    if (!p) return false;
+    this.flyTo(p.x, p.z, distance);
+    return true;
+  }
+
   plantInstanceCount(): number {
     return this.plants?.instanceCount() ?? 0;
   }
@@ -175,6 +208,15 @@ export class Renderer {
       this.controls.target.lerpVectors(f.from, f.to, k);
       this.camera.position.lerpVectors(f.camFrom, f.camTo, k);
       if (f.t >= 1) this.flight = null;
+    }
+    this.creatures.frame(time);
+    if (this.follow && !this.flight && this.creatures.selectedId >= 0) {
+      const p = this.creatures.positionOf(this.creatures.selectedId);
+      if (p) {
+        const delta = p.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 4));
+        this.controls.target.add(delta);
+        this.camera.position.add(delta);
+      }
     }
     // keep the camera target over the map
     const tg = this.controls.target;

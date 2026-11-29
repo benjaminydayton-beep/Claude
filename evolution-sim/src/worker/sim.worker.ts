@@ -4,7 +4,7 @@
  * timestep, and posts snapshots to the main thread. Wall-clock time is used here (never inside
  * src/sim) only to decide how many ticks to run.
  */
-import { Simulation } from '../sim/Simulation';
+import { Simulation, RENDER_STRIDE } from '../sim/Simulation';
 import { TICKS_PER_SECOND } from '../sim/core/clock';
 import type { ToWorker, FromWorker, FieldsMessage } from '../sim/protocol';
 
@@ -67,13 +67,18 @@ function postFrame(s: Simulation, now: number): void {
   const achieved = paused ? 0 : dtSec > 0.2 ? (s.tick - first.ticks) / dtSec / TICKS_PER_SECOND : multiplier;
   const samples = s.stats.samples;
   const n = Math.min(samples.length, 300);
-  const history = new Float32Array(n * 3);
+  const history = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) {
     const smp = samples[samples.length - n + i];
-    history[i * 3] = smp.tick;
-    history[i * 3 + 1] = smp.totalPlant;
-    history[i * 3 + 2] = smp.tempShift;
+    history[i * 4] = smp.tick;
+    history[i * 4 + 1] = smp.totalPlant;
+    history[i * 4 + 2] = smp.tempShift;
+    history[i * 4 + 3] = smp.population;
   }
+  const store = s.population.store;
+  const creatures = new Float32Array(Math.max(1, store.count) * RENDER_STRIDE);
+  const creatureCount = s.renderBuffer(creatures);
+  const latest = s.stats.latest();
   post(
     {
       t: 'frame',
@@ -89,8 +94,19 @@ function postFrame(s: Simulation, now: number): void {
       ledger: s.ledger.totals(),
       ledgerError: s.ledgerError(),
       history,
+      creatures,
+      creatureCount,
+      population: {
+        count: store.count,
+        births: s.population.counters.births,
+        deaths: s.population.counters.deaths.slice(),
+        maxGeneration: latest?.maxGeneration ?? 0,
+        traitMean: latest?.traitMean ?? [],
+        traitSd: latest?.traitSd ?? [],
+        founderMean: s.stats.founderMean,
+      },
     },
-    [history.buffer],
+    [history.buffer, creatures.buffer],
   );
 }
 
@@ -138,6 +154,8 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       postFields(sim);
       lastFieldsPost = lastTime;
       if (!timer) loop();
+    } else if (msg.t === 'inspect') {
+      post({ t: 'inspect', id: msg.id, report: sim ? sim.inspect(msg.id) : null });
     } else if (msg.t === 'speed') {
       multiplier = msg.multiplier;
       paused = msg.paused;

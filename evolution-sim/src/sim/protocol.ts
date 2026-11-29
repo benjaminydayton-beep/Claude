@@ -6,10 +6,57 @@ import type { Calendar } from './core/clock';
 import type { LedgerTotals } from './core/ledger';
 
 export const SPEEDS = [1, 2, 5, 10, 25, 50, 100] as const;
+/** Floats per creature in the render buffer (see Simulation.renderBuffer). */
+export const RENDER_STRIDE = 8;
 
 export type ToWorker =
   | { t: 'init'; seed: number; size?: number }
-  | { t: 'speed'; multiplier: number; paused: boolean };
+  | { t: 'speed'; multiplier: number; paused: boolean }
+  | { t: 'inspect'; id: number };
+
+export interface CreatureReport {
+  id: number;
+  generation: number;
+  parents: [number, number];
+  children: number;
+  ageDays: number;
+  lifespanDays: number;
+  action: string;
+  scores: { label: string; score: number }[];
+  energy: number;
+  maxEnergy: number;
+  bodyMass: number;
+  adultMass: number;
+  grownUp: boolean;
+  hydration: number;
+  health: number;
+  matingCooldownDays: number;
+  /** Movement energy last tick, eu per second. */
+  movementCost: number;
+  traits: { key: string; label: string; unit: string; value: number; digits: number; upkeep: number; tradeoff: string; min: number; max: number }[];
+  genes: { name: string; a: number; b: number }[];
+  x: number;
+  y: number;
+  biome: string;
+  temperature: number;
+}
+
+export interface InspectMessage {
+  t: 'inspect';
+  id: number;
+  report: CreatureReport | null;
+}
+
+/** Population summary sent with each frame. */
+export interface PopulationSummary {
+  count: number;
+  births: number;
+  deaths: number[];
+  maxGeneration: number;
+  traitMean: number[];
+  traitSd: number[];
+  founderMean: number[];
+}
 
 export interface WorldMessage {
   t: 'world';
@@ -46,8 +93,12 @@ export interface FrameMessage {
   totalPlant: number;
   ledger: LedgerTotals;
   ledgerError: number;
-  /** Recent history for the world chart: [tick, totalPlant, tempShift] triples. */
+  /** Recent history for the world chart: [tick, totalPlant, tempShift, population] quads. */
   history: Float32Array;
+  /** Creatures: RENDER_STRIDE floats each (see Simulation.renderBuffer). */
+  creatures: Float32Array;
+  creatureCount: number;
+  population: PopulationSummary;
 }
 
 export interface ErrorMessage {
@@ -55,4 +106,4 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | ErrorMessage;
+export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | ErrorMessage;

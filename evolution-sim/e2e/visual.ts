@@ -38,7 +38,8 @@ interface PWPage {
   fill(sel: string, value: string): Promise<void>;
   getAttribute(sel: string, name: string): Promise<string | null>;
   textContent(sel: string): Promise<string | null>;
-  mouse: { move(x: number, y: number): Promise<void> };
+  mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
+  keyboard: { press(key: string): Promise<void> };
 }
 interface PWBrowser {
   newPage(o: { viewport: { width: number; height: number } }): Promise<PWPage>;
@@ -88,6 +89,14 @@ export async function runVisual(): Promise<VisualReport> {
     const plants = await page.evaluate(() => window.__evo.plantInstances());
     check('Plant props are placed', plants > 500, `${plants} low-poly plants and rocks`);
     await shot('00-overview');
+    const nCreatures = await page.evaluate(() => window.__evo.creatureCount());
+    check('Creatures are drawn in the world', nCreatures > 100, `${nCreatures} creatures`);
+    await page.click('#find-creature');
+    await settle();
+    const found: string = await page.evaluate(() => window.__evo.inspectorText());
+    check('"Find a creature" flies to a creature and opens its inspector', found.includes('Creature #'));
+    await shot('find-creature');
+    await page.keyboard.press('Escape');
 
     // pause around midday so every biome screenshot has the same daylight
     const pauseAt = async (lo: number, hi: number): Promise<void> => {
@@ -116,6 +125,27 @@ export async function runVisual(): Promise<VisualReport> {
       }
       check(`Biome present and viewable: ${b.name}`, Boolean(flew), present ? `${counts[id]} cells` : 'not found on this map');
     }
+
+    // click a creature to inspect it
+    const near = await page.evaluate(() => window.__evo.someCreatureOnScreen());
+    if (near) {
+      await page.evaluate((id: number) => window.__evo.flyToCreature(id), near.id);
+      await settle();
+      const target = await page.evaluate(() => window.__evo.someCreatureOnScreen());
+      if (target) await page.mouse.click(target.x, target.y);
+      await page.waitForTimeout(1500);
+    }
+    const insp: string = await page.evaluate(() => window.__evo.inspectorText());
+    check('Clicking a creature opens the inspector (goal, condition, energy budget, traits, genome)', ['Doing now', 'Energy reserve', 'Energy spent per second', 'Traits', 'Genome'].every((w) => insp.toLowerCase().includes(w.toLowerCase())), insp.replace(/\s+/g, ' ').slice(0, 90));
+    await shot('creature-inspector');
+    await page.click('#inspector .follow').catch(() => undefined);
+    await page.evaluate(() => window.__evo.setSpeed(5, false));
+    await page.waitForTimeout(2500);
+    await page.evaluate(() => window.__evo.setSpeed(1, true));
+    await shot('creature-follow');
+    check('Follow keeps the inspector open while time passes', (await page.evaluate(() => window.__evo.inspectorText())).length > 50);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
 
     // overlays
     await page.evaluate(() => window.__evo.visitBiome(3));
@@ -175,7 +205,8 @@ export async function runVisual(): Promise<VisualReport> {
     await page.waitForFunction(() => window.__evo.ready && new URL(location.href).searchParams.get('seed') === 'river valley', null, { timeout: 60000 });
     await page.waitForTimeout(1500);
     await shot('new-world-river-valley');
-    check('New world from typed seed text', true);
+    const nNew = await page.evaluate(() => window.__evo.creatureCount());
+    check('New world from typed seed text, with its own creatures', nNew > 100, `${nNew} creatures`);
 
     // phone-width layout
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
