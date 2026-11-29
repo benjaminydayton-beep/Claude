@@ -9,7 +9,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | Milestone | Commit | To roll back to it |
 |---|---|---|
 | a: terrain + biomes + plants | `8d7b4be` | `git checkout 8d7b4be` |
-| b: creatures, genetics, reproduction | `7003b0b` | `git checkout 7003b0b` |
+| b: creatures, genetics, reproduction | `5201d4e` | `git checkout 5201d4e` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
