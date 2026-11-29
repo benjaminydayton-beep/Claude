@@ -30,6 +30,8 @@ export class AnalysisPanel {
   private data: SpeciesMessage | null = null;
   private byId = new Map<number, SpeciesSummary>();
   private selected = -1;
+  private bookmarks: { label: string; tick: number }[] = [];
+  private bookmarkSig = '';
   /** Pinned species (0 = none): highlighted in every chart and on the map. */
   pinned = 0;
   private histogram: HistogramMessage | null = null;
@@ -293,6 +295,30 @@ export class AnalysisPanel {
       g.stroke();
       g.fillText(`day ${d}`, x + 2, h - 3);
     }
+    // bookmarks: a dashed marker on the timeline
+    g.save();
+    g.setLineDash([4, 3]);
+    g.strokeStyle = 'rgba(255, 210, 90, 0.8)';
+    g.fillStyle = '#ffd25a';
+    for (const b of this.bookmarks) {
+      const x = xOf(b.tick);
+      if (x < 0 || x > w) continue;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, h - 14);
+      g.stroke();
+      g.fillText(`🔖 ${b.label}`, x + 3, 11);
+    }
+    g.restore();
+  }
+
+  /** Bookmarks to mark on the timeline. */
+  setBookmarks(list: { label: string; tick: number }[]): void {
+    const sig = list.map((b) => `${b.tick}:${b.label}`).join('|');
+    if (sig === this.bookmarkSig) return;
+    this.bookmarkSig = sig;
+    this.bookmarks = list;
+    this.draw();
   }
 
   /** Population bands: for each x, species stacked in founding order. */

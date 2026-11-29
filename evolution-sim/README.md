@@ -2,14 +2,14 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (g), player tools, world events and undo.**
+> **Current stage: all milestones (a)–(h) built.** The last one added saving and loading, bookmarks, a guided tour, and a performance check with 5,000 creatures.
 > - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
 > - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
 > - Carcasses are scavenged and rot into the soil.
 > - Creatures' bodies are built from their genes: leg length, body shape, fins, spikes, fur, snout and teeth, head size, colour.
 > - The Analysis drawer shows the species family tree, population history, trait distributions and an event log.
 > - Player tools reshape the world: land, water, biomes, climate, world events (ice age, meteor, plague…), adding or removing life and food. **Undo** rewinds the world exactly to before your last action (up to 5).
-> - Saving and loading, bookmarks and a tutorial arrive in milestone (h).
+> - **Save / Load** keeps whole worlds as files; **bookmarks** remember moments you can return to; the **❓ Tour** button explains the screen.
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -49,6 +49,9 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Tools | the tool bar at the bottom. Pick a group (**Land**, **Biomes**, **Life**, **Events**, **Climate**), then a tool, then click or drag on the map. A ring shows where the tool will act. While a tool is picked, the left button uses the tool: right-drag still moves the camera, and **Esc** (or **🖐 Look**) puts the tool down |
 | Undo | **↶ Undo** (or **Ctrl+Z**). It puts the whole world back exactly as it was just before your action, so the time since then is rewound too (the button says how much). The last 5 actions can be undone; one brush drag counts as one action |
 | Pin a species | open its details (Analysis → click a species) and press **📌 Pin**: every other species is dimmed on the map and in the charts |
+| Save / load | **💾 Save** (side panel, World) downloads the whole world as a `.evo` file, about 1 MB. **📂 Load** opens one; the world continues exactly where it was. The undo history is not saved |
+| Bookmarks | **🔖 Bookmarks** in the tool bar (or the **B** key) remembers this exact moment; **Return here** goes back to it (undoable). The last 10 are kept, saved with the game, and marked on the Analysis timelines |
+| Tour | **❓ Tour** in the top bar: a short guided tour. It opens by itself on your first visit |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
 ## Other commands
@@ -137,6 +140,7 @@ bench/  e2e/  scripts/check.ts
   - **Climate:** global temperature and rainfall sliders and the year length (season speed), on top of the natural drift.
   - **World events** change only the environment, never genes: ice age (−12 °C over 2 days, 6 days cold, 4 to recover), warming (the reverse), drought (half the moisture, 4 days), food boom (+80 % plant capacity, 3 days), meteor (crater, deaths near it, then 2 days of dust winter: −4 °C and slower plant growth) and plague (spreads by contact, fastest in crowds; drains health; survivors are immune for 4 days; it does not target any trait).
   - **Undo** keeps an exact in-memory copy of the whole world before each action.
+- **Saving.** A save file holds the entire simulation, every number exactly, plus your command log and bookmarks, compressed with gzip. Loading it gives a world whose state checksum matches the saved one, and it carries on exactly as the original would have. A test checks both.
 - **Energy ledger.**
   - Energy can only enter through sunlight, which is booked as plants grow, or through your tools (adding creatures or food), which is booked separately. Every loss is booked too, including food you clear or a meteor burns.
   - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.

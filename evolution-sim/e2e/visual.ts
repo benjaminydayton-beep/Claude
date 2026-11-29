@@ -23,6 +23,8 @@ export interface VisualReport {
   measuredTopSpeed?: number;
   /** JavaScript time per frame spent laying out creature bodies. */
   creatureFrame?: { ms: number; creatures: number; drawCalls: number };
+  /** The same, with about 5,000 creatures (performance pass). */
+  creatureFrame5k?: { ms: number; creatures: number; drawCalls: number };
 }
 
 const SHOTS = 'e2e/screenshots';
@@ -46,6 +48,8 @@ interface PWPage {
   textContent(sel: string): Promise<string | null>;
   mouse: { move(x: number, y: number, o?: { steps: number }): Promise<void>; click(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   keyboard: { press(key: string): Promise<void> };
+  waitForEvent(ev: 'download', o?: { timeout: number }): Promise<{ saveAs(path: string): Promise<void>; suggestedFilename(): string }>;
+  setInputFiles(sel: string, path: string): Promise<void>;
 }
 interface PWBrowser {
   newPage(o: { viewport: { width: number; height: number } }): Promise<PWPage>;
@@ -414,6 +418,87 @@ export async function runVisual(): Promise<VisualReport> {
     await page.keyboard.press('Escape');
     await shot('pinned-species');
     await page.evaluate((id: number) => window.__evo.pinSpecies(id), sp);
+
+    // ---- bookmarks, save and load, tour (milestone h) ----
+    await page.evaluate(() => window.__evo.setSpeed(5, false));
+    await page.click('[data-group="bookmarks"]');
+    await page.waitForTimeout(500);
+    await page.fill('#bookmark-name', 'before the test');
+    await page.click('#bookmark-now');
+    await page.waitForTimeout(2500);
+    const rows: number = await page.evaluate(() => document.querySelectorAll('#bookmark-list .bookmark-row').length);
+    check('Bookmark now adds a bookmark to the list', rows === 1, `${rows} bookmark(s)`);
+    await page.waitForTimeout(3000);
+    const tickBefore: number = await page.evaluate(() => window.__evo.tick);
+    await page.click('[data-bookmark="0"]');
+    await page.waitForTimeout(2000);
+    const back = await lastResult();
+    const tickAfter: number = await page.evaluate(() => window.__evo.tick);
+    check('Return here goes back to the bookmarked moment', !!back?.ok && back.message.startsWith('Returned') && tickAfter < tickBefore, `day ${(tickBefore / 1200).toFixed(2)} → ${(tickAfter / 1200).toFixed(2)}`);
+    await shot('bookmarks');
+    await page.click('#undo');
+    await page.waitForTimeout(2000);
+    const tickUndo: number = await page.evaluate(() => window.__evo.tick);
+    check('Undo after returning to a bookmark comes back again', tickUndo >= tickBefore, `day ${(tickUndo / 1200).toFixed(2)}`);
+    // save to a file, then load that file
+    await page.evaluate(() => window.__evo.setSpeed(1, true));
+    await page.waitForTimeout(1000);
+    const download = page.waitForEvent('download', { timeout: 30000 });
+    await page.click('#save-game');
+    const file = await download;
+    const savePath = `${SHOTS}/../test-save.evo`;
+    await file.saveAs(savePath);
+    await page.waitForTimeout(500);
+    const saved = await page.evaluate(() => ({ save: window.__evo.lastSave, creatures: window.__evo.creatureCount(), species: window.__evo.speciesCount }));
+    check('Save downloads a .evo file', !!saved.save && file.suggestedFilename().endsWith('.evo'), `${file.suggestedFilename()}, ${((saved.save?.bytes ?? 0) / 1e6).toFixed(2)} MB`);
+    await page.evaluate(() => window.__evo.newWorld('a different world'));
+    await page.waitForTimeout(4000);
+    await page.setInputFiles('#load-file', savePath);
+    await page.waitForTimeout(5000);
+    const loaded = await page.evaluate(() => ({ tick: window.__evo.tick, result: window.__evo.lastResult, seed: (document.getElementById('seed') as HTMLInputElement).value, bookmarks: document.querySelectorAll('#bookmark-list .bookmark-row').length }));
+    check(
+      'Loading the saved file brings back the same moment (same day, same seed, bookmarks kept)',
+      loaded.tick === saved.save?.tick && loaded.seed === '1' && !!loaded.result?.message.startsWith('Loaded') && loaded.bookmarks === 1,
+      `day ${(loaded.tick / 1200).toFixed(2)} (saved ${((saved.save?.tick ?? 0) / 1200).toFixed(2)}), seed "${loaded.seed}", ${loaded.bookmarks} bookmark(s)`,
+    );
+    await shot('loaded-save');
+    // the guided tour
+    await page.click('#help');
+    await page.waitForTimeout(500);
+    await shot('tour-start');
+    let steps = 1;
+    for (; steps < 20; steps++) {
+      const open: boolean = await page.evaluate(() => window.__evo.tourOpen());
+      if (!open) break;
+      if (steps === 7) await shot('tour-tools');
+      await page.click('#tour-next');
+      await page.waitForTimeout(250);
+    }
+    check('The guided tour steps through to the end and closes', steps === 11, `${steps - 1} steps`);
+    const fresh = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    fresh.on('pageerror', (e) => report.consoleErrors.push(`page error (fresh): ${e.message}`));
+    await fresh.goto(url);
+    await fresh.waitForFunction(() => window.__evo?.ready, null, { timeout: 60000 });
+    await fresh.waitForTimeout(2500);
+    const autoTour: boolean = await fresh.evaluate(() => window.__evo.tourOpen());
+    check('On a first visit the tour opens by itself', autoTour);
+    await fresh.screenshot({ path: `${SHOTS}/first-visit-tour.png` });
+    report.screenshots.push(`${SHOTS}/first-visit-tour.png`);
+    await fresh.close();
+
+    // ---- performance with about 5,000 creatures ----
+    await page.evaluate(() => window.__evo.setSpeed(1, false));
+    const spawnAt = await page.evaluate(() => window.__evo.centrePoint());
+    for (let k = 0; k < 80 && spawnAt; k++) {
+      const n: number = await page.evaluate(() => window.__evo.creatureCount());
+      if (n >= 5000) break;
+      await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'spawn', x: spawnAt.x + ((k % 9) - 4) * 12, y: spawnAt.z + (Math.floor(k / 9) - 4) * 12, count: 60 });
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(6000);
+    report.creatureFrame5k = await page.evaluate(() => window.__evo.creatureMs());
+    check('About 5,000 creatures can be shown', (report.creatureFrame5k?.creatures ?? 0) >= 4000, `${report.creatureFrame5k?.creatures} creatures drawn, ${report.creatureFrame5k?.ms.toFixed(1)} ms of JavaScript per frame for their bodies`);
+    await shot('five-thousand-creatures');
 
     // phone-width layout
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

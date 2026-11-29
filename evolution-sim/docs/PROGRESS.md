@@ -1,6 +1,8 @@
 # Progress
 
 ## Current state
+**Milestone (h), save/load, bookmarks, tour, performance: verification in progress** (2026-11-29).
+
 **Milestone (g), player tools, world events and undo: DONE** (2026-11-29). Full `npm run check`: all 20 checks passed. The browser check passed 44 of 44. Speed: 518 ticks/s at about 2,200 creatures (26x). The evolution test results are identical to (f): the tools change nothing unless used.
 
 **Milestone (f), UI, graphs and phylogeny: DONE** (2026-11-29). Full `npm run check`: all 19 checks passed. The browser check passed 34 of 34. Speed: 545 ticks/s at about 2,200 creatures (27x).
@@ -279,14 +281,23 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - 17 new automated tests: every tool and event, an exact undo, the 5-step undo limit, one-stroke-one-undo, energy booking for all tools, and the same commands giving the same world (also by replaying the log).
   - Browser check: a real click with Raise, then Undo (the ground returns exactly), a drag with Paint, every other tool once, events listed as running, a meteor clicked on the map, pinning, and the drawer really closing.
 
-## Moved to milestone (h)
-- **Bookmarks** on the timeline. The spec has them store a compressed snapshot you can return to; that needs the save-file format built in (h), so they belong there.
+## Milestone (h): what was built
+- **Save / load.** `src/sim/core/serialize.ts` is an exact binary format: one JSON description of the object graph plus the raw bytes of every typed array. Classes are stored under stable names from a registry (`src/sim/save.ts`), so the shortened names of the production build don't matter. An unregistered class makes saving fail loudly instead of saving wrongly. Files are gzip-compressed in the worker (`src/worker/compress.ts`). A world with about 1,100 creatures is 4.5 MB raw, 1.1 MB compressed, and takes about 15 ms to encode. The undo history is not saved (too large, and of little use after loading).
+- **Bookmarks** (🔖 in the tool bar, or B): a compressed copy of the whole world. The last 10 are kept, saved inside save files, and marked on the Analysis timelines. "Return here" is undoable.
+- **Guided tour** (❓ Tour): 10 short steps pointing at each part of the screen. It opens by itself on a first visit (remembered in the browser; not when the address names a seed, so links and the browser test start without it).
+- **Performance pass:**
+  - Profiled about 2,000 creatures. The time is spread out: decisions 33 %, the per-creature update 12 %, the carcass search 10–12 %, movement 8 %, neighbour search 6 %. No single line takes more than about 5 %.
+  - I tried a faster carcass search that skips empty and too-distant ground. It gave identical results, but timing the old and new versions on the same queries showed no difference beyond noise (this machine's timings vary ±15 %). I removed it rather than keep extra code that buys nothing.
+  - The simulation runs about 20–25x real time at 2,000 creatures and about 12x at 5,000 on this shared 4-core machine, far above the spec's 1x.
+  - The browser check now measures the drawing cost with about 5,000 creatures (see the check summary).
+- **Tests:** 7 new automated tests (an exact save round trip that continues identically, replaying a saved command log, refusing bad files and unknown classes, edge-case numbers and shared references, bookmarks returning and undoing, the 10-bookmark limit). Browser checks: bookmark, return and undo; save to a real file and load it back; the tour start to finish and its first-visit opening; 5,000 creatures drawn.
 
-## Next: milestone (h), save/load, bookmarks, tutorial, performance
-1. Save and load: a compact binary save file (the world, every creature, species history, the command log), checked by "save → load → same hash".
-2. Bookmarks: a marker on the timeline and charts that stores a compressed snapshot; keep the last 10; return to any.
-3. Tutorial: a short guided first run in plain English.
-4. Performance pass at 2,000 and 5,000 creatures.
+## What is not done, or differs from the spec (all milestones)
+- **Predation and evolution:** under predation only camouflage evolves reliably. Armour shows no reliable response and prey tend to get slower. The test asserts camouflage only; armour and speed are measured and reported (decided with the owner in milestone d).
+- **Predators are seeded:** worlds start with a small group of simple meat-eaters (owner's decision); carnivory did not evolve from plant-eaters alone in practical time.
+- **Undo history in files:** save files don't contain the undo history. Bookmarks and the command log are saved.
+- **Frame rate:** the real frame rate can't be measured here (no graphics card). Only JavaScript cost per frame is measured. Check the fps counter on a real computer.
+- **Git tags:** milestone tags couldn't be pushed (the git proxy refuses tags), so rollback points are commit hashes, listed above.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
@@ -299,10 +310,10 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (h) at step 1 above. Read `docs/ARCHITECTURE.md` §6.13 (persistence) first.
+All planned milestones are built. Possible next steps: more biomes or traits (see the README's how-to sections), more world events, or balancing work on predation (armour and speed).
 
 Where things are:
-- Undo uses in-memory copies (`deepClone`); a save file still needs real serialisation to bytes. Hint: the same object-graph walk as `deepClone`, with a registry of class names.
+- Undo uses in-memory copies (`core/snapshot.ts`); save files and bookmarks use `core/serialize.ts` with the class registry in `save.ts`. A new simulation class must be added to `SAVE_CLASSES`.
 - UI panels: `src/ui/`.
 
 Key files:

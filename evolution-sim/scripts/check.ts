@@ -54,6 +54,7 @@ const groups: { key: string; label: string; pendingNote?: string }[] = [
   { key: 'tests/unit/species', label: 'Species: clustering, splitting, extinction, hybrid viability, deterministic names' },
   { key: 'tests/unit/phylo', label: 'Family-tree layout, population history and trait histograms' },
   { key: 'tests/unit/tools', label: 'Player tools: every tool and world event, undo (exact rewind), energy booking, replaying the same commands gives the same world' },
+  { key: 'tests/unit/save', label: 'Save and load: a loaded world is identical and continues exactly; bookmarks return to the exact moment and can be undone' },
   { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
   { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
   { key: 'tests/evolution/thermal', label: 'EVOLUTION: cold and hot populations evolve apart in preferred temperature, beyond random drift' },
@@ -142,6 +143,8 @@ else {
       `Creature bodies: ${visual.creatureFrame.ms.toFixed(1)} ms of JavaScript per frame for ${visual.creatureFrame.creatures} creatures, ` +
         `${visual.creatureFrame.drawCalls} draw calls (distant creatures are drawn as simple blobs).`,
     );
+  if (visual.creatureFrame5k)
+    add('pending', `With about 5,000 creatures: ${visual.creatureFrame5k.ms.toFixed(1)} ms of JavaScript per frame for ${visual.creatureFrame5k.creatures} creature bodies (a 60 fps frame has 16.7 ms in total).`);
   if (visual.softwareFps !== undefined)
     add('pending', `Frame rate in this test browser: ${visual.softwareFps.toFixed(0)} fps. This uses software graphics (no graphics card), so it is NOT your real frame rate. Check the fps counter in the game on your own computer.`);
 }

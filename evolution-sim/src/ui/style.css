@@ -215,3 +215,16 @@ body.tool-active #view { cursor: crosshair; }
   #toolbar { right: 8px; }
   .tool-row .btn { padding: 3px 6px; font-size: 12px; }
 }
+
+.bookmark-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 2px 0; }
+#bookmark-name { flex: 1; min-width: 0; background: rgba(0, 0, 0, 0.3); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+
+/* ---- guided tour ---- */
+#tour {
+  position: fixed; z-index: 50; width: min(380px, calc(100vw - 16px)); padding: 10px 12px; line-height: 1.45;
+  background: var(--bg-solid); border: 1px solid #ffd25a; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+#tour p { margin: 6px 0 10px; }
+.tour-head, .tour-buttons { display: flex; align-items: center; gap: 6px; }
+.tour-head .spacer, .tour-buttons .spacer { flex: 1; }
+.tour-target { outline: 2px solid #ffd25a; outline-offset: 3px; border-radius: 8px; }

@@ -7,6 +7,11 @@ import { OVERLAYS, type OverlayMode } from '../render/colors';
 export interface HudCallbacks {
   onSpeed(multiplier: number, paused: boolean): void;
   onNewWorld(seedText: string): void;
+  /** Save the game to a file / load a game from a file. */
+  onSave(): void;
+  onLoad(file: File): void;
+  /** Open the tutorial. */
+  onHelp(): void;
   onOverlay(mode: OverlayMode): void;
   onVisitBiome(biomeId: number): void;
   onFindCreature(): void;
@@ -64,6 +69,7 @@ export class Hud {
         <div id="date"></div>
         <div id="fps" class="dim"></div>
         <button id="analysis-toggle" class="btn" title="Family tree, population history, trait charts, events (A)">📊 Analysis</button>
+        <button id="help" class="btn" title="A short guided tour of the game">❓ Tour</button>
         <button id="panel-toggle" class="btn" title="Show / hide the side panel">☰</button>
       </header>
       <aside id="panel">
@@ -75,6 +81,12 @@ export class Hud {
             <button id="new-world" class="btn">New world</button>
           </div>
           <p class="dim small">The same seed always makes the same world and the same history.</p>
+          <div class="row small">
+            <button id="save-game" class="btn" title="Download the whole world (every creature, species history, your actions and bookmarks) as a .evo file">💾 Save</button>
+            <button id="load-game" class="btn" title="Open a .evo file you saved earlier">📂 Load</button>
+            <input type="file" id="load-file" accept=".evo,application/gzip" hidden />
+          </div>
+          <p class="dim small">Saving downloads a <b>.evo</b> file (about 1 MB). Loading it later continues exactly where you left off. The undo history is not saved.</p>
         </section>
         <section id="life-section">
           <h2>Life</h2>
@@ -169,6 +181,15 @@ export class Hud {
     // seed + new world
     const seed = $<HTMLInputElement>('#seed');
     $('#new-world').onclick = () => cb.onNewWorld(seed.value);
+    $('#save-game').onclick = () => cb.onSave();
+    const file = $('#load-file') as HTMLInputElement;
+    $('#load-game').onclick = () => file.click();
+    file.onchange = () => {
+      const f = file.files?.[0];
+      if (f) cb.onLoad(f);
+      file.value = '';
+    };
+    $('#help').onclick = () => cb.onHelp();
     seed.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') cb.onNewWorld(seed.value);
     });

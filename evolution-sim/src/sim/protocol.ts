@@ -30,7 +30,14 @@ export type ToWorker =
   /** A player tool or world event (applied between ticks; undoable). */
   | { t: 'cmd'; cmd: Command }
   /** Undo the most recent player action. */
-  | { t: 'undo' };
+  | { t: 'undo' }
+  /** Save the whole game (answered with 'saved'). */
+  | { t: 'save'; seedText: string }
+  /** Load a saved game (bytes of a .evo file). */
+  | { t: 'load'; bytes: ArrayBuffer }
+  /** Bookmark this moment, or go back to bookmark number `index`. */
+  | { t: 'bookmark'; label: string }
+  | { t: 'gotoBookmark'; index: number };
 
 export interface CreatureReport {
   id: number;
@@ -211,6 +218,21 @@ export interface ToolsMessage {
   climate: { globalTemp: number; globalRain: number; yearDays: number };
   /** Creatures ill with plague right now. */
   sick: number;
+  bookmarks: { label: string; tick: number }[];
+}
+
+/** A saved game, ready to download (gzip-compressed). */
+export interface SavedMessage {
+  t: 'saved';
+  bytes: Uint8Array;
+  seedText: string;
+  tick: number;
+}
+
+/** A saved game was loaded: the 'world' message that follows belongs to it. */
+export interface LoadedMessage {
+  t: 'loaded';
+  seedText: string;
 }
 
 export interface ErrorMessage {
@@ -232,4 +254,4 @@ export interface HistogramMessage {
   n: number;
 }
 
-export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | HistogramMessage | TerrainMessage | ResultMessage | ToolsMessage | ErrorMessage;
+export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | HistogramMessage | TerrainMessage | ResultMessage | ToolsMessage | SavedMessage | LoadedMessage | ErrorMessage;

@@ -10,7 +10,7 @@ import { BLAST_RADIUS } from '../sim/tools/tools';
  * start world events, set the global climate, and undo. Tools send Commands to the simulation;
  * nothing here changes the world directly.
  */
-export type GroupId = 'land' | 'biome' | 'life' | 'events' | 'climate';
+export type GroupId = 'land' | 'biome' | 'life' | 'events' | 'climate' | 'bookmarks';
 
 export interface ToolDef {
   id: string;
@@ -46,6 +46,7 @@ const GROUPS: { id: GroupId; label: string }[] = [
   { id: 'life', label: '🐾 Life' },
   { id: 'events', label: '☄ Events' },
   { id: 'climate', label: '🌡 Climate' },
+  { id: 'bookmarks', label: '🔖 Bookmarks' },
 ];
 
 const GLOBAL_EVENTS: { event: 'iceAge' | 'warming' | 'drought' | 'foodBoom'; label: string; title: string }[] = [
@@ -60,6 +61,8 @@ export interface ToolCallbacks {
   undo(): void;
   /** The active tool changed (null = look around). */
   onToolChange(tool: ToolDef | null): void;
+  bookmark(label: string): void;
+  gotoBookmark(index: number): void;
 }
 
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -114,7 +117,7 @@ export class ToolPanel {
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z') && !typing) {
         e.preventDefault();
         cb.undo();
-      }
+      } else if ((e.key === 'b' || e.key === 'B') && !typing && !e.ctrlKey && !e.metaKey) cb.bookmark('');
     });
   }
 
@@ -226,6 +229,10 @@ export class ToolPanel {
         <label class="small slider">Rainfall <input type="range" id="clim-rain" min="${L.globalRain.min * 100}" max="${L.globalRain.max * 100}" step="1" value="0"> <b id="clim-rain-v">+0 %</b></label>
         <label class="small slider">Season speed (year length) <input type="range" id="clim-year" min="${L.yearDays.min}" max="${L.yearDays.max}" step="1" value="8"> <b id="clim-year-v">8 days</b></label>
         <p class="dim small">These shift the whole world, on top of the climate's own slow random drift. Each change can be undone. A shorter year means faster seasons.</p>`;
+    } else if (g === 'bookmarks') {
+      body = `<div class="row"><input id="bookmark-name" type="text" placeholder="Name (optional)" maxlength="40" spellcheck="false" autocomplete="off"><button class="btn" id="bookmark-now" title="Remember this exact moment (B)">🔖 Bookmark now</button></div>
+        <div id="bookmark-list">${this.bookmarkListHtml()}</div>
+        <p class="dim small">A bookmark remembers the whole world at this moment (the last 10 are kept, and they are saved with the game). Returning to one is like loading it; Undo brings you back. Bookmarks are marked on the Analysis timelines.</p>`;
     }
     const help = this.tool ? `<p class="small tool-help"><b>${esc(this.tool.label)}:</b> ${esc(this.tool.help)} ${this.tool.drag ? 'Click or drag on the map.' : 'Click on the map.'} Right-drag moves the camera; press Esc to go back to looking around.</p>` : g === 'climate' || g === 'events' ? '' : '<p class="dim small">Pick a tool, then click on the map.</p>';
     card.innerHTML = `<div class="tool-card-head"><b>${GROUPS.find((x) => x.id === g)!.label}</b><span class="spacer"></span><button class="btn tiny" id="tool-card-close" title="Close">✕</button></div>${body}${help}`;
@@ -257,6 +264,17 @@ export class ToolPanel {
     if (bb) {
       this.biome = Number(bb.dataset.biome);
       this.selectTool(TOOLS.find((x) => x.id === 'paint')!);
+      return;
+    }
+    if (t.closest('#bookmark-now')) {
+      const input = document.getElementById('bookmark-name') as HTMLInputElement | null;
+      this.cb.bookmark(input?.value ?? '');
+      if (input) input.value = '';
+      return;
+    }
+    const bm = t.closest<HTMLElement>('[data-bookmark]');
+    if (bm) {
+      this.cb.gotoBookmark(Number(bm.dataset.bookmark));
       return;
     }
     const ev = t.closest<HTMLElement>('[data-event]');
@@ -324,7 +342,24 @@ export class ToolPanel {
     sel.innerHTML = this.living.map((s) => `<option value="${s.id}" ${s.id === this.invasiveSpecies ? 'selected' : ''}>${esc(s.name)}</option>`).join('') || '<option value="0">No living species</option>';
   }
 
+  private bookmarks: { label: string; tick: number }[] = [];
+
+  private bookmarkListHtml(): string {
+    if (!this.bookmarks.length) return '<p class="dim small">No bookmarks yet.</p>';
+    return this.bookmarks
+      .map((b, i) => ({ b, i }))
+      .reverse()
+      .map(({ b, i }) => `<div class="bookmark-row"><span>🔖 ${esc(b.label)}</span><span class="dim small">day ${(b.tick / DAY_TICKS).toFixed(1)}</span><button class="btn tiny" data-bookmark="${i}" title="Go back to this moment (undoable)">Return here</button></div>`)
+      .join('');
+  }
+
   onTools(m: ToolsMessage): void {
+    const sig = (l: { label: string; tick: number }[]): string => l.map((b) => `${b.tick}:${b.label}`).join('|');
+    if (sig(m.bookmarks) !== sig(this.bookmarks)) {
+      this.bookmarks = m.bookmarks;
+      const el = document.getElementById('bookmark-list');
+      if (el) el.innerHTML = this.bookmarkListHtml();
+    }
     this.undoInfo = m.undo;
     this.lastClimate = m.climate;
     this.setClimateSliders(m.climate);

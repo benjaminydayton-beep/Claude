@@ -6,6 +6,9 @@
  */
 import { Simulation, RENDER_STRIDE } from '../sim/Simulation';
 import { Session } from '../sim/Session';
+import { encodeSave, decodeSave, encodeSim, decodeSim } from '../sim/save';
+import { gzip, gunzip } from './compress';
+import { DAY_TICKS } from '../sim/core/clock';
 import { TICKS_PER_SECOND } from '../sim/core/clock';
 import type { ToWorker, FromWorker, FieldsMessage } from '../sim/protocol';
 
@@ -65,15 +68,16 @@ function postTools(s: Simulation): void {
     events: s.activeEvents(),
     climate: { globalTemp: s.climate.globalTemp, globalRain: s.climate.globalRain, yearDays: s.climate.yearDays },
     sick: s.population.sick,
+    bookmarks: session.bookmarks.map((b) => ({ label: b.label, tick: b.tick })),
   });
 }
 
-/** After a command or an undo: send everything that may have changed straight away. */
-function afterChange(): void {
+/** After a command, an undo or a return to a bookmark: send everything that may have changed straight away. */
+function afterChange(forceTerrain = false): void {
   if (!session) return;
   sim = session.sim;
-  // an undo restores an older copy: its terrain may differ in either direction
-  if (sim.world.terrainVersion !== postedTerrainVersion) postTerrain(sim);
+  // an undo or bookmark restores an older copy: its terrain may differ in either direction
+  if (forceTerrain || sim.world.terrainVersion !== postedTerrainVersion) postTerrain(sim);
   postFields(sim);
   postTools(sim);
   lastFieldsPost = performance.now();
@@ -231,8 +235,10 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       post(u ? { t: 'result', ok: true, message: `Undid ${u.label}.`, undone: u } : { t: 'result', ok: false, message: 'Nothing to undo.' });
       if (u) {
         speedWindow = [];
-        afterChange();
+        afterChange(true);
       }
+    } else if (msg.t === 'save' || msg.t === 'load' || msg.t === 'bookmark' || msg.t === 'gotoBookmark') {
+      void handleAsync(msg);
     } else if (msg.t === 'speed') {
       multiplier = msg.multiplier;
       paused = msg.paused;
@@ -242,6 +248,51 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
     post({ t: 'error', message: err instanceof Error ? err.stack ?? err.message : String(err) });
   }
 };
+
+/** Saving, loading and bookmarks compress or decompress data, which is asynchronous. */
+async function handleAsync(msg: Extract<ToWorker, { t: 'save' | 'load' | 'bookmark' | 'gotoBookmark' }>): Promise<void> {
+  try {
+    if (msg.t === 'save') {
+      if (!session) return;
+      const s = session.sim;
+      const bytes = await gzip(encodeSave(s, session.log, session.bookmarks, msg.seedText));
+      post({ t: 'saved', bytes, seedText: msg.seedText, tick: s.tick }, [bytes.buffer]);
+    } else if (msg.t === 'load') {
+      const c = decodeSave(await gunzip(new Uint8Array(msg.bytes)));
+      session = new Session(c.sim, c.log);
+      for (const b of c.bookmarks) session.bookmarks.push(b);
+      sim = session.sim;
+      framesInFlight = 0;
+      owed = 0;
+      speedWindow = [];
+      post({ t: 'loaded', seedText: c.seedText ?? String(sim.cfg.seed) });
+      postWorld(sim);
+      postedTerrainVersion = sim.world.terrainVersion;
+      postFields(sim);
+      lastFieldsPost = performance.now();
+      if (!timer) loop();
+      const cal = sim.calendar();
+      post({ t: 'result', ok: true, message: `Loaded a saved world: year ${cal.year}, day ${cal.dayOfYear}, ${sim.population.store.count} creatures.` });
+    } else if (msg.t === 'bookmark') {
+      if (!session) return;
+      const s = session.sim;
+      const label = msg.label.trim() || `Day ${(s.tick / DAY_TICKS).toFixed(1)}`;
+      session.addBookmark(label, await gzip(encodeSim(s)));
+      post({ t: 'result', ok: true, message: `Bookmarked “${label}”. You can return to it from the Bookmarks card.` });
+      postTools(s);
+    } else if (msg.t === 'gotoBookmark') {
+      if (!session) return;
+      const b = session.bookmarks[msg.index];
+      if (!b) return;
+      session.returnTo(b, decodeSim(await gunzip(b.data)));
+      speedWindow = [];
+      post({ t: 'result', ok: true, message: `Returned to “${b.label}”. Undo brings you back to where you were.` });
+      afterChange(true);
+    }
+  } catch (err) {
+    post({ t: 'result', ok: false, message: err instanceof Error ? err.message : String(err) });
+  }
+}
 
 ctx.onerror = (e) => {
   post({ t: 'error', message: String(e) });

@@ -4,3 +4,4 @@ e2e/screenshots/
 reports/
 *.log
 e2e/scratch/
+e2e/test-save.evo

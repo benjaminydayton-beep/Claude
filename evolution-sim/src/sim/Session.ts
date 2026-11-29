@@ -12,6 +12,8 @@ interface UndoEntry {
   snapshot: Simulation;
   /** Length of the command log before this action. */
   logLength: number;
+  /** For undoing a return to a bookmark: the whole log as it was. */
+  restoreLog?: LoggedCommand[];
 }
 
 export interface LoggedCommand {
@@ -19,6 +21,16 @@ export interface LoggedCommand {
   cmd: Command;
   /** Whether it was announced in the event log (the first command of a brush stroke is; the rest are not). */
   announce: boolean;
+}
+
+/** A bookmark: a moment the player can return to. */
+export interface Bookmark {
+  label: string;
+  tick: number;
+  /** The world at that moment, as compressed save bytes (compressed by the caller). */
+  data: Uint8Array;
+  /** Length of the command log at that moment. */
+  logLength: number;
 }
 
 export interface UndoInfo {
@@ -39,15 +51,37 @@ export interface UndoInfo {
  */
 export class Session {
   static readonly UNDO_LIMIT = 5;
+  static readonly BOOKMARK_LIMIT = 10;
   sim: Simulation;
-  readonly cfg: SimConfig;
   /** Every command that changed the world, with the tick it was applied at (before that tick ran). */
   readonly log: LoggedCommand[] = [];
+  /** Bookmarks, oldest first (the last BOOKMARK_LIMIT are kept). */
+  readonly bookmarks: Bookmark[] = [];
   private undoStack: UndoEntry[] = [];
 
-  constructor(cfg: SimConfig) {
-    this.cfg = cfg;
-    this.sim = new Simulation(cfg);
+  /** A new world from a config, or (for a loaded save) an existing simulation and its command log. */
+  constructor(cfg: SimConfig | Simulation, log: LoggedCommand[] = []) {
+    this.sim = cfg instanceof Simulation ? cfg : new Simulation(cfg);
+    this.log.push(...log);
+  }
+
+  /** Keep a bookmark (its compressed world bytes are made by the caller). */
+  addBookmark(label: string, data: Uint8Array): Bookmark {
+    const b: Bookmark = { label, tick: this.sim.tick, data, logLength: this.log.length };
+    this.bookmarks.push(b);
+    if (this.bookmarks.length > Session.BOOKMARK_LIMIT) this.bookmarks.shift();
+    return b;
+  }
+
+  /**
+   * Go back to a bookmarked world (already decoded by the caller). This is itself undoable: the
+   * current world is kept as an undo step, so "Undo return to bookmark" brings you back.
+   */
+  returnTo(b: Bookmark, sim: Simulation): void {
+    this.undoStack.push({ label: `return to “${b.label}”`, tick: this.sim.tick, kind: 'event', snapshot: this.sim, logLength: this.log.length, restoreLog: this.log.slice() });
+    if (this.undoStack.length > Session.UNDO_LIMIT) this.undoStack.shift();
+    this.sim = sim;
+    this.log.length = Math.min(this.log.length, b.logLength);
   }
 
   step(ticks = 1): void {
@@ -78,7 +112,10 @@ export class Session {
     if (!e) return null;
     const rewoundTicks = this.sim.tick - e.tick;
     this.sim = e.snapshot;
-    this.log.length = e.logLength;
+    if (e.restoreLog) {
+      this.log.length = 0;
+      this.log.push(...e.restoreLog);
+    } else this.log.length = e.logLength;
     return { label: e.label, rewoundTicks };
   }
 

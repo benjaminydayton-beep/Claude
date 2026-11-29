@@ -5,6 +5,8 @@ import { Inspector } from './ui/inspector';
 import { SpeciesPanel } from './ui/species';
 import { AnalysisPanel } from './ui/analysis';
 import { ToolPanel } from './ui/tools';
+import { Tutorial } from './ui/tutorial';
+import { DAY_TICKS } from './sim/core/clock';
 import type { Command } from './sim/tools/commands';
 import { seedFromText } from './sim/core/rng';
 import { RENDER_STRIDE, RB, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage, type ToolsMessage } from './sim/protocol';
@@ -48,6 +50,8 @@ interface EvoDebug {
   pinnedSpecies(): number;
   sickCount(): number;
   lastResult: { ok: boolean; message: string } | null;
+  lastSave: { tick: number; bytes: number } | null;
+  tourOpen(): boolean;
   activeEvents(): string[];
   /** World point under the screen centre, or null. */
   centrePoint(): { x: number; z: number } | null;
@@ -143,6 +147,8 @@ const debug: EvoDebug = {
   pinnedSpecies: () => renderer.creatures.pinnedSpecies,
   sickCount: () => lastTools?.sick ?? 0,
   lastResult: null,
+  lastSave: null,
+  tourOpen: () => tutorial.open,
   activeEvents: () => lastTools?.events.map((e) => e.kind) ?? [],
   centrePoint: () => renderer.pick(window.innerWidth / 2, window.innerHeight / 2),
 };
@@ -163,6 +169,11 @@ const hud = new Hud(app, {
     renderer.creatures.colorMode = mode;
   },
   onToggleAnalysis: () => analysis.toggle(),
+  onSave: () => send({ t: 'save', seedText: currentSeedText }),
+  onLoad: (file) => {
+    void file.arrayBuffer().then((bytes) => worker.postMessage({ t: 'load', bytes } satisfies ToWorker, [bytes]));
+  },
+  onHelp: () => tutorial.start(),
 });
 
 const analysis = new AnalysisPanel(app, {
@@ -178,6 +189,8 @@ let lastTools: ToolsMessage | null = null;
 const tools = new ToolPanel(app, {
   send: (cmd) => send({ t: 'cmd', cmd }),
   undo: () => send({ t: 'undo' }),
+  bookmark: (label) => send({ t: 'bookmark', label }),
+  gotoBookmark: (index) => send({ t: 'gotoBookmark', index }),
   onToolChange: (tool) => {
     renderer.setToolActive(tool !== null);
     document.body.classList.toggle('tool-active', tool !== null);
@@ -229,10 +242,14 @@ function select(id: number): void {
   }
 }
 
+let currentSeedText = '';
+const tutorial = new Tutorial(app);
+
 function startWorld(seedText: string): void {
   select(-1);
   introFlightDone = false;
   const text = seedText.trim() || String(Math.floor(Math.random() * 1e6));
+  currentSeedText = text;
   hud.setSeed(text);
   debug.ready = false;
   const url = new URL(window.location.href);
@@ -296,6 +313,27 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     case 'tools':
       lastTools = m;
       tools.onTools(m);
+      analysis.setBookmarks(m.bookmarks);
+      break;
+    case 'saved': {
+      const blob = new Blob([m.bytes as Uint8Array<ArrayBuffer>], { type: 'application/gzip' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const safe = m.seedText.replace(/[^a-z0-9-]+/gi, '-').slice(0, 30) || 'world';
+      a.download = `evolution-${safe}-day-${Math.floor(m.tick / DAY_TICKS)}.evo`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      debug.lastSave = { tick: m.tick, bytes: m.bytes.length };
+      tools.onResult({ t: 'result', ok: true, message: `Saved: ${a.download} (${(m.bytes.length / 1e6).toFixed(1)} MB). Load it later with 📂 Load.` });
+      break;
+    }
+    case 'loaded':
+      select(-1);
+      introFlightDone = false;
+      currentSeedText = m.seedText;
+      hud.setSeed(m.seedText);
       break;
     case 'species':
       speciesPanel.update(m);
@@ -455,5 +493,8 @@ function animate(): void {
   debug.fps = renderer.fps;
 }
 
-startWorld(new URLSearchParams(window.location.search).get('seed') ?? '');
+const startSeed = new URLSearchParams(window.location.search).get('seed');
+startWorld(startSeed ?? '');
+// the tour opens by itself on a first visit (not when a link or the browser test names a seed)
+if (startSeed === null) setTimeout(() => tutorial.maybeAutoStart(), 1500);
 animate();
