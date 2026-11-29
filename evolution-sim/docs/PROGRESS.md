@@ -1,7 +1,14 @@
 # Progress
 
 ## Current state
-**Milestone (a), terrain + biomes + plants: DONE** (git tag `milestone-a`, 2026-11-29). `npm run check` passes all checks that exist so far.
+**Milestone (a), terrain + biomes + plants: DONE** (2026-11-29). `npm run check` passes all checks that exist so far.
+
+## Rollback points
+These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
+
+| Milestone | Commit | To roll back to it |
+|---|---|---|
+| a: terrain + biomes + plants | `8d7b4be` | `git checkout 8d7b4be` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
