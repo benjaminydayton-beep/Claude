@@ -6,7 +6,7 @@ import type { PreyStats } from '../helpers/predation';
 /**
  * EVOLUTION TESTS: predation and camouflage.
  * One species of base-template plant-eaters lives in a forest test world. In the treatment runs,
- * meat-eaters hunt them from day 6 (kept present by steady immigration); the control runs are
+ * meat-eaters hunt them from day 6 (kept at 24 or more by steady immigration); the control runs are
  * identical with no predators. Nothing in the code tells prey what to become.
  *  - Camouflage: under predation, prey colours must come to match the forest palette better
  *    than in the control, on every seed, by more than seed-to-seed chance variation allows.

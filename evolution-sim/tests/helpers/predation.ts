@@ -14,7 +14,7 @@ import { uniformWorld, TEST_PREDATOR } from './worlds';
  * gets predators. Only the environment differs; no trait is ever set or nudged after founding.
  */
 /** Predators in the treatment world are topped up (by immigration) to at least this many. */
-export const MIN_PREDATORS = 8;
+export const MIN_PREDATORS = 24;
 
 export interface PreyStats {
   prey: number;
