@@ -28,8 +28,9 @@ export interface SimConfig {
   /** Founding plant-eaters placed at world creation (default 400, in groups of 40). */
   founders?: number;
   /**
-   * Founding meat-eaters placed at world creation (default 20, in groups of 4 near plant-eater
-   * groups). They come from a simple meat-eater template and evolve freely from there.
+   * Founding meat-eaters (default 20, in groups of 4 next to plant-eater herds). They come from a
+   * simple meat-eater template and evolve freely from there. They arrive on PREDATOR_ARRIVAL_DAY,
+   * after the plant-eaters' unsettled first days (arriving on day 0 they starved in 2–4 of 5 worlds).
    * (Owner's decision, 2026-11-29: carnivory did not evolve from plant-eaters alone in practical time.)
    */
   predatorFounders?: number;
@@ -48,6 +49,8 @@ export const FIELD_INTERVAL = 20;
 export const BIOME_INTERVAL = 200;
 const FOUNDER_GROUP = 40;
 const PREDATOR_GROUP = 4;
+/** Day on which the world's founding meat-eaters arrive. */
+export const PREDATOR_ARRIVAL_DAY = 8;
 /** The simple meat-eater template for founding predators (all other traits = base template). */
 export const PREDATOR_TEMPLATE = { diet: 0.85, aggression: 0.5, size: 1.4, speed: 1.15 };
 
@@ -114,30 +117,33 @@ export class Simulation {
     let left = total;
     // every founder group comes from the same simple base template: one species
     const root = total > 0 && good.length > 0 ? this.species.newRoot(this.tick, w.extent / 2, w.extent / 2) : 0;
-    const groupCells: number[] = [];
     while (left > 0 && good.length > 0) {
       const c = good[this.spawnRng.int(good.length)];
-      groupCells.push(c);
       const n = Math.min(FOUNDER_GROUP, left);
       energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick, root, this.founderTemplate);
       left -= n;
     }
-    // a few meat-eaters, each group next to a plant-eater group, as their own species
-    let predLeft = this.cfg.predatorFounders;
-    if (predLeft > 0 && groupCells.length > 0) {
-      const template = templateFor(PREDATOR_TEMPLATE);
-      let predRoot = 0;
-      for (let g = 0; predLeft > 0; g++) {
-        const c = groupCells[(g * 3) % groupCells.length];
-        const x = ((c % w.size) + 0.5) * w.cellSize;
-        const y = (Math.floor(c / w.size) + 0.5) * w.cellSize;
-        if (!predRoot) predRoot = this.species.newRoot(this.tick, x, y);
-        const n = Math.min(PREDATOR_GROUP, predLeft);
-        energy += this.population.spawnFounders(x, y, n, this.spawnRng, this.tick, predRoot, template);
-        predLeft -= n;
-      }
-    }
     return energy;
+  }
+
+  /** The world's founding meat-eaters arrive, in small groups next to plant-eater herds. */
+  private predatorsArrive(): void {
+    const s = this.population.store;
+    const herds: number[] = [];
+    for (let i = 0; i < s.end; i++) if (s.alive[i]) herds.push(i);
+    if (herds.length === 0) return;
+    const template = templateFor(PREDATOR_TEMPLATE);
+    let left = this.cfg.predatorFounders;
+    let id = 0;
+    while (left > 0) {
+      const near = herds[this.spawnRng.int(herds.length)];
+      const x = s.x[near];
+      const y = s.y[near];
+      if (!id) id = this.species.newRoot(this.tick, x, y, 'A small group of meat-eaters has arrived:');
+      const n = Math.min(PREDATOR_GROUP, left);
+      this.ledger.playerAdded += this.population.spawnFounders(x, y, n, this.spawnRng, this.tick, id, template);
+      left -= n;
+    }
   }
 
   /**
@@ -162,6 +168,7 @@ export class Simulation {
   private stepOnce(): void {
     this.tick++;
     const t = this.tick;
+    if (t === PREDATOR_ARRIVAL_DAY * DAY_TICKS && this.cfg.predatorFounders > 0) this.predatorsArrive();
     const w = this.world;
     if (t % Climate.DRIFT_INTERVAL === 0) this.climate.stepDrift();
     if (t % FIELD_INTERVAL === 0) {

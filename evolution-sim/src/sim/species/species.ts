@@ -78,12 +78,12 @@ export class SpeciesTracker {
   }
 
   /** A brand-new lineage (founders placed by the world or by the player). */
-  newRoot(tick: number, x: number, y: number): number {
+  newRoot(tick: number, x: number, y: number, announce?: string): number {
     const genus = inventGenus(this.rng);
     const rec = this.create(genus, 'primus', null, tick);
     rec.x = x;
     rec.y = y;
-    this.push({ tick, kind: 'founding', text: `${rec.name} was founded.`, speciesId: rec.id, x, y });
+    this.push({ tick, kind: 'founding', text: announce ? `${announce} ${rec.name}.` : `${rec.name} was founded.`, speciesId: rec.id, x, y });
     return rec.id;
   }
 

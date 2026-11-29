@@ -143,7 +143,7 @@ export class Population {
       s.health[slot] = 1;
       const lifeTicks = s.trait(slot, T.lifespan) * DAY_TICKS;
       // founders have mixed ages and breeding readiness, so they do not all die (or breed) at once
-      s.age[slot] = Math.floor(rng.next() * 0.35 * lifeTicks);
+      s.age[slot] = Math.floor(rng.next() * 0.6 * lifeTicks);
       s.birthTick[slot] = tick;
       s.matingCooldown[slot] = Math.floor(rng.next() * DAY_TICKS);
       s.action[slot] = Action.Explore;
