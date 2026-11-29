@@ -2,11 +2,12 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (d), full ecology and predation.**
+> **Current stage: milestone (e), creature bodies built from genes.**
 > - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
 > - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
 > - Carcasses are scavenged and rot into the soil.
-> - Detailed creature bodies arrive in milestone (e).
+> - Creatures' bodies are built from their genes: leg length, body shape, fins, spikes, fur, snout and teeth, head size, colour.
+> - Graphs, the family tree and other UI arrive in milestone (f).
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -52,6 +53,7 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | `npm run bench` | Just the speed benchmark |
 | `npm run visual` | Just the browser check (needs Playwright; screenshots go to `e2e/screenshots/`) |
 | `npm run build` | Builds a static version of the game into `dist/` |
+| (while `npm run dev` runs) open <http://localhost:5173/gallery.html> | Developer page: a grid of creatures showing how genes shape bodies |
 
 ## How it is built
 
@@ -107,6 +109,15 @@ bench/  e2e/  scripts/check.ts
   - Hunters sprint during a chase; prey that are faster get away.
   - Most attacks fail. Herds spread the risk, armour and toxins resist and hurt the attacker, and crowded hunters get in each other's way.
   - Prey flee from hunting predators, and alarm spreads through a herd.
+- **Bodies.** Every creature is drawn from its own genes:
+  - fast → long legs and a slim body
+  - swimmer → fins, a tail fluke, short legs
+  - armoured → spikes
+  - insulated → fur clumps and a stockier body
+  - meat-eater → a long pointed snout and fangs
+  - keen senses → a bigger head
+
+  Because these change smoothly with the genes, related species look related. Far-away creatures are drawn as simple blobs to stay fast.
 - **Species.**
   - Every 15 sim-seconds, each species' genomes are split into two groups (2-means clustering).
   - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.

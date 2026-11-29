@@ -134,6 +134,12 @@ else {
   else add('fail', `Browser visual check: ${failed.length} of ${visual.checks.length} checks failed.`, failed.map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`));
   if (visual.measuredTopSpeed !== undefined)
     add('pending', `At the 100x setting the test browser averaged ${visual.measuredTopSpeed.toFixed(0)}x. This workspace has 4 shared processor cores and no graphics card; your own computer may differ.`);
+  if (visual.creatureFrame)
+    add(
+      'pending',
+      `Creature bodies: ${visual.creatureFrame.ms.toFixed(1)} ms of JavaScript per frame for ${visual.creatureFrame.creatures} creatures, ` +
+        `${visual.creatureFrame.drawCalls} draw calls (distant creatures are drawn as simple blobs).`,
+    );
   if (visual.softwareFps !== undefined)
     add('pending', `Frame rate in this test browser: ${visual.softwareFps.toFixed(0)} fps. This uses software graphics (no graphics card), so it is NOT your real frame rate. Check the fps counter in the game on your own computer.`);
 }

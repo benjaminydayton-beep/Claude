@@ -60,6 +60,10 @@ const rows: Sample[][] = [
   ],
 ];
 
+// ?view=row0..row3 shows one row close up (with only that row's labels); default shows everything
+const view = new URLSearchParams(location.search).get('view');
+const onlyRow = view?.startsWith('row') ? Number(view.slice(3)) : -1;
+
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -120,11 +124,8 @@ rows.forEach((row, r) => {
 bodies.update(buf, all.length);
 bodies.update(buf, all.length);
 
-// ?view=row0..row3 shows one row close up; default shows everything
-const view = new URLSearchParams(location.search).get('view');
-const onlyRow = view?.startsWith('row') ? Number(view.slice(3)) : -1;
-if (view?.startsWith('row')) {
-  const r = Number(view.slice(3));
+if (onlyRow >= 0) {
+  const r = onlyRow;
   controls.target.set(10 + 2 * spacingX, 0.8, 10 + r * spacingZ);
   camera.position.set(10 + 2 * spacingX, 9, 10 + r * spacingZ + 16);
 } else {

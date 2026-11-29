@@ -1,6 +1,8 @@
 # Progress
 
 ## Current state
+**Milestone (e), procedural creature bodies: verification in progress** (2026-11-29).
+
 **Milestone (d), full ecology and predation: DONE, with one documented departure from the spec** (2026-11-29).
 - The predation evolution test asserts the **camouflage** response, which is robust.
 - Armour and speed are measured and reported, not asserted: a 6-seed measurement found no reliable armour response, and prey get slower under predation (see below).
@@ -226,24 +228,22 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - Normal worlds (5 seeds, 40 days): the founding meat-eaters (arriving day 8) persisted in all 5, cycling between 43 and 216.
 - **Speed:** about 430–550 ticks/s with about 2,200 creatures, so roughly 21–28× for the simulation alone in this workspace. That's about half of milestone (c), because of neighbour checks for prey, threats, herds and alarm calls. Optimisation is planned for milestone (h).
 
-## Next: milestone (e), procedural creature meshes
-1. Part-based low-poly bodies, one instanced mesh per part: body, head, legs ×4, tail, snout/jaw, fins, spikes, fur tufts, eyes.
-2. Part sizes and placement come from genes:
+## Milestone (e): what was built
+- `src/render/bodies.ts`: gene-built bodies from 10 instanced part meshes plus a blob LOD beyond 75 m, so 11 draw calls for all creatures.
+  - Walk cycle (legs swing in pairs), tail wag, bobbing.
+  - Swimmers float at the surface with legs hidden.
+  - Juveniles are smaller with bigger heads.
+- The render buffer now carries diet, armour, insulation, senses, swimming and adult mass (stride 15, field map `RB`).
+- `gallery.html` + `src/gallery.ts`: developer page with 20 sample gene combinations, including a 5-step plant-eater → predator lineage. Screenshots are in the browser check.
+- The browser check adds: a close-up of a real meat-eater (followed and selected), gallery screenshots, and the JavaScript cost of laying out creature bodies per frame.
 
-   | Body feature | Driven by |
-   |---|---|
-   | Body proportions | size, speed |
-   | Legs | speed, swimming |
-   | Fins and tail fluke | swimming |
-   | Spikes | armour/toxins |
-   | Fur tufts | insulation |
-   | Pointed snout and jaw | diet |
-   | Head and eye size | sensory range |
-   | Colour | colour genes |
-
-3. LOD: distant creatures become a single blob. Procedural walk and swim animation.
-4. Related species should look related; check this visually with screenshots of several species.
-5. Keep about 12 draw calls in total, and measure the JavaScript cost per frame.
+## Next: milestone (f), UI, graphs and phylogeny
+1. Interactive phylogenetic tree: zoom and pan, click a species, branches coloured by species, extinct species shown.
+2. Population graphs over time, stacked by species.
+3. Trait histograms per species (choose a trait).
+4. Heatmap overlays: population density and species ranges (biome, temperature, moisture and plants exist already).
+5. Event log improvements: filters by kind.
+6. UI smoke tests in the browser check for every panel.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
@@ -256,7 +256,12 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (e) at step 1 above. Read `docs/ARCHITECTURE.md` §6.11 (rendering) first. The current simple creature renderer is in `src/render/creatures.ts`. The render buffer layout is in `Simulation.renderBuffer` and `protocol.ts` (RENDER_STRIDE): add the visual genes there.
+Start milestone (f) at step 1 above. Read `docs/ARCHITECTURE.md` §6.12 (UI) first.
+
+Where the data is:
+- Species records and history: `src/sim/species/species.ts`, sent via `speciesSummary()` / the `species` message.
+- Stats history: `src/sim/stats/stats.ts`.
+- UI panels: `src/ui/`.
 
 Key files:
 - `src/sim/traits/traits.ts` (registry)

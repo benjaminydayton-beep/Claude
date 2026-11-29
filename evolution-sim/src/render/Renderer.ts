@@ -39,6 +39,8 @@ export class Renderer {
   private fpsFrames = 0;
   private fpsTime = 0;
   fps = 0;
+  /** Average milliseconds of JavaScript spent laying out creature bodies per frame. */
+  creatureMs = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -212,7 +214,9 @@ export class Renderer {
       this.camera.position.lerpVectors(f.camFrom, f.camTo, k);
       if (f.t >= 1) this.flight = null;
     }
+    const t0 = performance.now();
     this.creatures.frame(time, this.camera);
+    this.creatureMs = this.creatureMs * 0.9 + (performance.now() - t0) * 0.1;
     if (this.follow && !this.flight && this.creatures.selectedId >= 0) {
       const p = this.creatures.positionOf(this.creatures.selectedId);
       if (p) {

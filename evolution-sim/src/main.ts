@@ -14,6 +14,8 @@ interface EvoDebug {
   speciesCount: number;
   timeOfDay: number;
   fps: number;
+  /** JavaScript time per frame for creature bodies (ms), and how many creatures were drawn. */
+  creatureMs(): { ms: number; creatures: number; drawCalls: number };
   errors: string[];
   visitBiome(id: number): boolean;
   setOverlay(mode: OverlayMode): void;
@@ -28,8 +30,10 @@ interface EvoDebug {
   selectCreature(id: number): void;
   flyToCreature(id: number): boolean;
   inspectorText(): string;
-  /** Id of a drawn meat-eater (diet > 0.5), or -1. */
+  /** Id of the largest drawn meat-eater (diet > 0.5), or -1. */
   findMeatEater(): number;
+  /** Select a creature, follow it with the camera and fly in close. */
+  followCreature(id: number): boolean;
 }
 declare global {
   interface Window {
@@ -51,6 +55,7 @@ const debug: EvoDebug = {
   speciesCount: 0,
   timeOfDay: 0,
   fps: 0,
+  creatureMs: () => ({ ms: renderer.creatureMs, creatures: renderer.creatures.count(), drawCalls: renderer.creatures.drawCalls() }),
   errors: [],
   visitBiome: (id) => visitBiome(id),
   setOverlay: (m) => {
@@ -89,10 +94,21 @@ const debug: EvoDebug = {
   inspectorText: () => document.getElementById('inspector')?.textContent ?? '',
   findMeatEater: () => {
     if (!lastFrame) return -1;
+    let best = -1;
+    let bestMass = 0;
     for (let i = 0; i < lastFrame.creatureCount; i++) {
-      if (lastFrame.creatures[i * RENDER_STRIDE + RB.diet] > 0.5) return lastFrame.creatures[i * RENDER_STRIDE + RB.id];
+      const o = i * RENDER_STRIDE;
+      if (lastFrame.creatures[o + RB.diet] > 0.5 && lastFrame.creatures[o + RB.mass] > bestMass) {
+        bestMass = lastFrame.creatures[o + RB.mass];
+        best = lastFrame.creatures[o + RB.id];
+      }
     }
-    return -1;
+    return best;
+  },
+  followCreature: (id) => {
+    select(id);
+    renderer.follow = true;
+    return renderer.flyToCreature(id, 9);
   },
 };
 window.__evo = debug;

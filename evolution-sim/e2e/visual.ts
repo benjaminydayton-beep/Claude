@@ -21,6 +21,8 @@ export interface VisualReport {
   softwareFps?: number;
   /** Average speed reached at the 100x setting in the test browser. */
   measuredTopSpeed?: number;
+  /** JavaScript time per frame spent laying out creature bodies. */
+  creatureFrame?: { ms: number; creatures: number; drawCalls: number };
 }
 
 const SHOTS = 'e2e/screenshots';
@@ -216,9 +218,10 @@ export async function runVisual(): Promise<VisualReport> {
     await page.evaluate(() => window.__evo.setSpeed(1, true));
     const predator: number = await page.evaluate(() => window.__evo.findMeatEater());
     if (predator >= 0) {
-      await page.evaluate((id: number) => window.__evo.flyToCreature(id), predator);
+      await page.evaluate((id: number) => window.__evo.followCreature(id), predator);
       await settle();
       await shot('meat-eater-close-up');
+      await page.keyboard.press('Escape');
     }
     check('Meat-eaters have arrived in the world (day 8) and can be found', predator >= 0, predator >= 0 ? `creature #${predator}` : 'none found');
 
@@ -240,6 +243,7 @@ export async function runVisual(): Promise<VisualReport> {
     const r1: number = await page.evaluate(() => window.__evo.tick);
     check('Play resumes at 1x', r1 > p1, `tick ${p1} → ${r1}`);
     report.softwareFps = await page.evaluate(() => window.__evo.fps);
+    report.creatureFrame = await page.evaluate(() => window.__evo.creatureMs());
 
     // ledger shown balanced
     const ledger = await page.textContent('#ledger');
