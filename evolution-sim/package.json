@@ -1,0 +1,28 @@
+{
+  "name": "evolution-sim",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Low-poly evolution simulator: species evolve on their own across biomes.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "bench": "tsx bench/bench.ts",
+    "visual": "tsx e2e/visual.ts",
+    "check": "tsx scripts/check.ts"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.6",
+    "@types/three": "0.187.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.1.7",
+    "vitest": "5.1.0"
+  }
+}

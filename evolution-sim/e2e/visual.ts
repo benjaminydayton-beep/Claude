@@ -1,0 +1,212 @@
+/**
+ * Visual check: launches the game in a real (headless) Chromium, screenshots every biome,
+ * exercises the UI, and fails on any console error.
+ * Usage: npm run visual   (writes reports/visual.json and e2e/screenshots/*.png)
+ */
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer } from 'vite';
+import { BIOMES, CORE_BIOMES } from '../src/sim/world/biomes';
+
+export interface VisualCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+export interface VisualReport {
+  skipped?: string;
+  checks: VisualCheck[];
+  screenshots: string[];
+  consoleErrors: string[];
+  softwareFps?: number;
+}
+
+const SHOTS = 'e2e/screenshots';
+
+/* Minimal typing for the parts of Playwright used here. Playwright is optional (not a project
+   dependency): it is pre-installed in the build workspace, and the check is skipped without it. */
+interface PWPage {
+  on(ev: 'console', fn: (m: { type(): string; text(): string }) => void): void;
+  on(ev: 'pageerror', fn: (e: Error) => void): void;
+  goto(url: string): Promise<unknown>;
+  screenshot(o: { path: string }): Promise<unknown>;
+  waitForFunction(fn: () => unknown, arg: null, o: { timeout: number }): Promise<unknown>;
+  waitForTimeout(ms: number): Promise<void>;
+  evaluate<R>(fn: () => R): Promise<R>;
+  evaluate<R, A>(fn: (a: A) => R, arg: A): Promise<R>;
+  click(sel: string): Promise<void>;
+  fill(sel: string, value: string): Promise<void>;
+  getAttribute(sel: string, name: string): Promise<string | null>;
+  textContent(sel: string): Promise<string | null>;
+  mouse: { move(x: number, y: number): Promise<void> };
+}
+interface PWBrowser {
+  newPage(o: { viewport: { width: number; height: number } }): Promise<PWPage>;
+  close(): Promise<void>;
+}
+interface PW {
+  chromium: { launch(o: { args: string[] }): Promise<PWBrowser> };
+}
+
+export async function runVisual(): Promise<VisualReport> {
+  const report: VisualReport = { checks: [], screenshots: [], consoleErrors: [] };
+  let playwright: PW;
+  try {
+    playwright = createRequire(import.meta.url)('playwright') as PW;
+  } catch {
+    report.skipped = 'Playwright is not installed on this computer, so the browser check was skipped.';
+    return report;
+  }
+  mkdirSync(SHOTS, { recursive: true });
+  const server = await createServer({ logLevel: 'error', server: { port: 5199, strictPort: false, open: false } });
+  await server.listen();
+  const url = server.resolvedUrls?.local[0] ?? 'http://localhost:5199/';
+  const browser = await playwright.chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const check = (name: string, ok: boolean, detail = ''): void => {
+    report.checks.push({ name, ok, detail });
+  };
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+    page.on('console', (m) => {
+      if (m.type() === 'error') report.consoleErrors.push(m.text());
+    });
+    page.on('pageerror', (e) => report.consoleErrors.push(`page error: ${e.message}`));
+    const shot = async (name: string): Promise<void> => {
+      const path = `${SHOTS}/${name}.png`;
+      await page.screenshot({ path });
+      report.screenshots.push(path);
+    };
+    const settle = async (): Promise<void> => {
+      await page.waitForFunction(() => !window.__evo.isFlying(), null, { timeout: 15000 });
+      await page.waitForTimeout(1500);
+    };
+
+    await page.goto(`${url}?seed=1`);
+    await page.waitForFunction(() => window.__evo?.ready, null, { timeout: 60000 });
+    await page.waitForTimeout(2000);
+    check('Game loads and the world appears', true);
+    const plants = await page.evaluate(() => window.__evo.plantInstances());
+    check('Plant props are placed', plants > 500, `${plants} low-poly plants and rocks`);
+    await shot('00-overview');
+
+    // pause around midday so every biome screenshot has the same daylight
+    const pauseAt = async (lo: number, hi: number): Promise<void> => {
+      await page.evaluate((r: number[]) => Object.assign(window, { __lo: r[0], __hi: r[1] }), [lo, hi]);
+      await page.evaluate(() => window.__evo.setSpeed(5, false));
+      await page.waitForFunction(
+        () => {
+          const t = window.__evo.timeOfDay;
+          return (window as unknown as { __lo: number }).__lo <= t && t <= (window as unknown as { __hi: number }).__hi;
+        },
+        null,
+        { timeout: 30000 },
+      );
+      await page.evaluate(() => window.__evo.setSpeed(1, true));
+    };
+    await pauseAt(0.45, 0.55);
+
+    const counts: number[] = await page.evaluate(() => window.__evo.biomeCellCounts());
+    for (const id of CORE_BIOMES) {
+      const b = BIOMES[id];
+      const present = counts[id] > 0;
+      const flew = present && (await page.evaluate((i: number) => window.__evo.visitBiome(i), id));
+      if (flew) {
+        await settle();
+        await shot(`biome-${String(id).padStart(2, '0')}-${b.key}`);
+      }
+      check(`Biome present and viewable: ${b.name}`, Boolean(flew), present ? `${counts[id]} cells` : 'not found on this map');
+    }
+
+    // overlays
+    await page.evaluate(() => window.__evo.visitBiome(3));
+    await settle();
+    for (const mode of ['temperature', 'moisture', 'plants', 'natural']) {
+      await page.click(`#overlays .btn[data-mode="${mode}"]`);
+      await page.waitForTimeout(400);
+      const on = await page.getAttribute(`#overlays .btn[data-mode="${mode}"]`, 'class');
+      check(`Map view "${mode}" switches on`, Boolean(on?.includes('on')));
+      if (mode !== 'natural') await shot(`overlay-${mode}`);
+    }
+
+    // hover tooltip
+    await page.mouse.move(560, 430);
+    await page.waitForTimeout(700);
+    const tip = await page.evaluate(() => {
+      const t = document.getElementById('tooltip')!;
+      return { hidden: t.hidden, text: t.textContent ?? '' };
+    });
+    check('Hovering the ground shows biome, temperature and food', !tip.hidden && tip.text.includes('°C'), tip.text.slice(0, 80));
+    await shot('hover-tooltip');
+
+    // time controls
+    const t0: number = await page.evaluate(() => window.__evo.tick);
+    await page.click('#speeds .btn[data-speed="100"]');
+    await page.waitForTimeout(3000);
+    const t1: number = await page.evaluate(() => window.__evo.tick);
+    const shown = (await page.textContent('#speed-actual')) ?? '';
+    const achieved = Number(/running ([\d.]+)x/.exec(shown)?.[1] ?? 0);
+    check('100x speed runs the simulation at about 100x', t1 - t0 > 2000 && achieved >= 90 && achieved <= 110, `game reports "${shown}"; ${t1 - t0} ticks passed`);
+    // catch the night (around 01:00-03:00) for a screenshot, then test the pause button
+    await pauseAt(0.04, 0.12);
+    await page.evaluate(() => window.__evo.visitBiome(2));
+    await settle();
+    await shot('night');
+    await page.click('#speeds .btn[data-speed="1"]');
+    await page.waitForTimeout(300);
+    await page.click('#play');
+    await page.waitForTimeout(300);
+    const p0: number = await page.evaluate(() => window.__evo.tick);
+    await page.waitForTimeout(1000);
+    const p1: number = await page.evaluate(() => window.__evo.tick);
+    check('Pause stops time', p1 === p0, `tick ${p0} → ${p1}`);
+    await page.click('#speeds .btn[data-speed="1"]');
+    await page.waitForTimeout(1000);
+    const r1: number = await page.evaluate(() => window.__evo.tick);
+    check('Play resumes at 1x', r1 > p1, `tick ${p1} → ${r1}`);
+    report.softwareFps = await page.evaluate(() => window.__evo.fps);
+
+    // ledger shown balanced
+    const ledger = await page.textContent('#ledger');
+    check('Energy ledger shows balanced in the UI', ledger?.includes('balanced') ?? false, ledger ?? '');
+
+    // new world from seed text
+    await page.fill('#seed', 'river valley');
+    await page.click('#new-world');
+    await page.waitForFunction(() => window.__evo.ready && new URL(location.href).searchParams.get('seed') === 'river valley', null, { timeout: 60000 });
+    await page.waitForTimeout(1500);
+    await shot('new-world-river-valley');
+    check('New world from typed seed text', true);
+
+    // phone-width layout
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    phone.on('pageerror', (e) => report.consoleErrors.push(`page error (phone): ${e.message}`));
+    await phone.goto(`${url}?seed=1`);
+    await phone.waitForFunction(() => window.__evo?.ready, null, { timeout: 60000 });
+    await phone.waitForTimeout(1500);
+    const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    await phone.screenshot({ path: `${SHOTS}/phone.png` });
+    report.screenshots.push(`${SHOTS}/phone.png`);
+    check('Phone-width layout has no sideways scrolling', overflow <= 0, `overflow ${overflow}px`);
+
+    const pageErrors: string[] = await page.evaluate(() => window.__evo.errors);
+    report.consoleErrors.push(...pageErrors);
+    check('No console errors', report.consoleErrors.length === 0, report.consoleErrors.slice(0, 3).join(' | '));
+  } catch (err) {
+    check('Browser check ran to the end', false, err instanceof Error ? err.message : String(err));
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+  return report;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  runVisual().then((r) => {
+    mkdirSync('reports', { recursive: true });
+    writeFileSync('reports/visual.json', JSON.stringify(r, null, 2));
+    if (r.skipped) console.log(r.skipped);
+    for (const c of r.checks) console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.name}${c.detail ? ` (${c.detail})` : ''}`);
+    console.log(`${r.screenshots.length} screenshots in ${SHOTS}/`);
+    process.exit(r.checks.every((c) => c.ok) ? 0 : 1);
+  });
+}

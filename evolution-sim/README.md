@@ -1,0 +1,91 @@
+# Low-Poly Evolution Simulator
+
+A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
+
+> **Current stage: milestone (a), terrain + biomes + plants.** The world, climate, seasons, day/night and plant growth are in. Creatures arrive in milestone (b). See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
+
+## How to run it
+
+You need [Node.js](https://nodejs.org) version 20 or newer.
+
+Open a terminal **inside the `evolution-sim` folder** and run:
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Your browser should open the game automatically. If it doesn't, open <http://localhost:5173>. To stop the game, press `Ctrl + C` in the terminal.
+
+### Controls
+
+| What | How |
+|---|---|
+| Rotate the view | left-drag |
+| Move around | right-drag, or the arrow keys |
+| Zoom | mouse wheel / trackpad scroll |
+| Pause / play | the ⏸ button or the space bar |
+| Speed | the 1x to 100x buttons. Next to them, the game shows the speed it is really achieving |
+| Inspect the ground | hover the mouse over it |
+| Fly to a biome | the ◎ button in the Biomes table |
+| Map overlays | "Map view": natural, temperature, moisture, plant food |
+| New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Runs **every** check (type check, all tests, benchmark, browser visual check) and prints a plain-English pass/fail summary |
+| `npm test` | Just the automated tests |
+| `npm run bench` | Just the speed benchmark |
+| `npm run visual` | Just the browser check (needs Playwright; screenshots go to `e2e/screenshots/`) |
+| `npm run build` | Builds a static version of the game into `dist/` |
+
+## How it is built
+
+```
+src/sim/       the simulation: pure TypeScript, no graphics. It runs in a background thread
+               in the browser, and directly in Node for tests
+  core/        seeded random numbers, the fixed timestep and calendar, the energy ledger, state hashing
+  world/       terrain generation, biome table and classifier, climate (drift, seasons, day/night)
+  ecology/     plants (and later corpses and soil)
+  stats/       history sampling for charts
+  Simulation.ts  the one entry point
+  protocol.ts    the messages exchanged with the browser page
+src/worker/    runs the Simulation at the chosen speed and sends snapshots to the page
+src/render/    Three.js: low-poly terrain, water, plant props, lighting and day/night, camera
+src/ui/        panels, buttons, hover info
+tests/         Vitest tests (unit, determinism, energy, and later evolution)
+bench/  e2e/  scripts/check.ts
+```
+
+### How each system works (so far)
+
+- **Randomness.** Everything random comes from one seeded generator (sfc32). Each subsystem gets its own stream split from the seed, so the same seed always replays the same history. `Math.random()` and the clock are banned inside `src/sim`, and a test enforces this.
+- **Time.** The simulation advances in fixed ticks of 0.05 sim-seconds, 20 per second at 1x. A day is 60 sim-seconds and a year is 8 days. The renderer runs at its own frame rate.
+- **Terrain.** A continent with an ocean ring around it, built from layered noise. Ridged noise makes mountain chains. Water not connected to the sea becomes fresh lakes.
+- **Climate.**
+  - **Temperature** goes from the cold north to the hot south, and falls with altitude.
+  - **Moisture** comes from noise. It's higher near coasts and lakes, and there's a dry belt south of the middle of the map.
+  - **Drift:** a slow random walk that keeps tending back to normal moves the global temperature and rainfall.
+  - **Seasons** are stronger in the north. Day and night add a ±3 °C daily swing.
+- **Biomes.** Every 200 ticks, each cell is classified from its long-term temperature, moisture and elevation, using a Whittaker-style chart. When the climate drifts, biome borders really move.
+- **Plants.** Each cell holds edible plant energy that regrows logistically towards a capacity. The capacity depends on the biome, on rainfall compared with normal, and on the season. Cold slows growth, and plants die back in winter.
+- **Energy ledger.**
+  - Energy can only enter through sunlight, which is booked as plants grow. Every loss is booked too.
+  - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.
+
+## How to add a biome
+
+1. Add an entry to `BIOMES` in `src/sim/world/biomes.ts`. It needs a name, plant capacity, regrowth rate, movement cost, colour, camouflage palette and a one-line description. Keep `id` equal to its position in the list.
+2. If the climate should produce it on its own, add a rule to `classifyLand` (or `classifyCell` for water) in the same file.
+3. Optional: give it a plant prop style in `BIOME_PROPS` in `src/render/plants.ts`.
+
+The legend, biome table, hover info, overlays, plant growth and tests all read the table automatically.
+
+## How to add a trait
+
+Traits arrive in milestone (b). This section will then explain the single trait registry: one entry plus its cost function.

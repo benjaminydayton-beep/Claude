@@ -330,6 +330,7 @@ sunlight ──photosynthesis──▶ plants ──eaten──▶ creature rese
 | Rainforest | > 20 | > 0.6 | 100 | fast | 1.6 | high | deep green, emerald, dark loam |
 | Wetland | > 0 | > 0.8 (lowland) | 80 | fast | 1.8 | high | reed green, mud brown, murky teal |
 | Shallow ocean / coast | (water) | n/a | 50 (algae) | medium | land 3.0 / swim 1.0 | salt water: drinking needs swim > 0.5 | sea teal, wet sand, deep blue |
+| Lake (fresh water) | (water) | n/a | 35 | medium | land 3.0 / swim 1.0 | **fresh water**: the main drinking source for land animals | lake blue, reed green, deep teal |
 | *Mountain* (barrier) | cold (lapse rate) | n/a | 2 | very slow | 5.0 | snowmelt | grey rock, snow |
 | *Deep ocean* (barrier) | (water) | n/a | 0 | none | land creatures drown; swim > 0.8 can cross | n/a | n/a |
 
@@ -547,10 +548,20 @@ Every trait is in the registry from milestone b onward, but **a trait is only sw
 
 ---
 
-## 12. Decisions needing your approval
+## 12. Decisions (approved by the owner on 2026-11-29)
 
-1. **Approve this architecture** as the plan, or tell me what to change.
-2. **Undo style.** Option A, recommended: undo rewinds to just before the action, so it is exact, and the button shows how much time it rewinds. Option B: undo reverses only that action's direct effect (puts the terrain back), but keeps the evolution that happened since. B is less exact. For example, it can't sensibly un-kill meteor victims.
-3. **Starting life.** The recommendation is that new worlds start with plant-eaters only, so predators must evolve (the purest emergence, with risk #1). The alternative is starting with a small founder group of predators too.
-4. **Location.** The project lives in `evolution-sim/` inside this repository, next to Bloodline Hawgs, on branch `claude/compassionate-fermi-d0eq6p`. That means on your computer the steps are: get the code, `cd evolution-sim`, `npm install`, `npm run dev`.
-5. **Your computer.** Do you have Node.js installed? Check with `node --version`; it needs version 20 or newer.
+1. **Architecture:** approved as written.
+2. **Undo style:** option A. Undo rewinds to the snapshot taken just before the action, and the button shows how much time that rewinds. The last 5 actions can be undone.
+3. **Starting life:** plant-eaters only. Predators must evolve. If they don't evolve in practical time, report it to the owner (risk #1).
+4. **Location:** `evolution-sim/` inside this repository.
+5. **Owner's computer:** Node.js is installed.
+
+---
+
+## 13. Changes made during building (log)
+
+| Date | Change | Why |
+|---|---|---|
+| 2026-11-29 | Added a **Lake** biome (fresh water, id 8). Mountain and deep ocean moved to ids 9 and 10 | Inland water needed to be told apart from the salt-water coast, because thirst (milestone b) depends on fresh water |
+| 2026-11-29 | Soil nutrients and their effect on plant growth are **deferred to milestone d** | There are no corpses before then, so a soil system would be a stub. Plant growth currently depends on biome, rainfall, season and temperature |
+| 2026-11-29 | Vite 8.1.7 with a committed `package-lock.json` | Older npm versions (npm 10) hit a known installer bug when building the dependency tree from scratch. The lockfile avoids it |

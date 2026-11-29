@@ -1,0 +1,113 @@
+import { BIOMES } from '../world/biomes';
+import type { World } from '../world/World';
+import type { EnergyLedger } from '../core/ledger';
+import { DT } from '../core/clock';
+
+/**
+ * Plants: one pool of edible biomass per cell (energy units, eu).
+ *
+ * Growth per sim-second (logistic):  dP/dt = r · f(T) · P · (1 − P/K) + s₀ · (1 − P/K)
+ *  - K (capacity) = biome capacity × rainfall factor × season factor
+ *  - f(T) slows growth in the cold and in extreme heat
+ *  - s₀ is a small seed-rain term so bare ground recovers
+ * If K falls below P (winter, drought, biome change), the excess dies back at 5 % per second.
+ *
+ * Growth is booked in the ledger as sunlight energy; die-back is booked as a loss.
+ * Each tick updates one quarter of the rows (with 4× the time step), so every cell updates
+ * every 4 ticks.
+ */
+export const PLANT_UPDATE_STRIDE = 4;
+const SEED_RAIN = 0.002; // fraction of K per second
+const DIEBACK = 0.05; // fraction of excess per second
+
+export class Plants {
+  /** Biomass per cell, eu. Float64 so the energy ledger balances exactly. */
+  readonly biomass: Float64Array;
+  /** Current capacity per cell, eu (kept for display and for growth). */
+  readonly capacity: Float32Array;
+  private world: World;
+
+  constructor(world: World) {
+    this.world = world;
+    this.biomass = new Float64Array(world.cells);
+    this.capacity = new Float32Array(world.cells);
+  }
+
+  /** Fill every cell to a fraction of its capacity at world creation. Returns energy added. */
+  initialise(fraction: number): number {
+    this.updateCapacity();
+    let total = 0;
+    for (let c = 0; c < this.world.cells; c++) {
+      this.biomass[c] = this.capacity[c] * fraction;
+      total += this.biomass[c];
+    }
+    return total;
+  }
+
+  /** Recompute capacity from biome, rainfall and season (call when climate fields update). */
+  updateCapacity(): void {
+    const w = this.world;
+    for (let c = 0; c < w.cells; c++) {
+      this.capacity[c] = capacityOf(BIOMES[w.biome[c]].capacity, w.moisture[c], w.baseMoist[c], w.seasonTemp[c], w.elevation[c] < 0);
+    }
+  }
+
+  step(tick: number, ledger: EnergyLedger): void {
+    const w = this.world;
+    const s = w.size;
+    const dt = DT * PLANT_UPDATE_STRIDE;
+    const row0 = tick % PLANT_UPDATE_STRIDE;
+    let grown = 0;
+    let died = 0;
+    for (let y = row0; y < s; y += PLANT_UPDATE_STRIDE) {
+      for (let x = 0; x < s; x++) {
+        const c = y * s + x;
+        const K = this.capacity[c];
+        const P = this.biomass[c];
+        let next: number;
+        if (P <= K) {
+          if (K <= 0) continue;
+          const r = BIOMES[w.biome[c]].regrowth * temperatureFactor(w.seasonTemp[c]);
+          const room = 1 - P / K;
+          next = P + (r * P * room + SEED_RAIN * K * room * (r > 0 ? 1 : 0)) * dt;
+          if (next > K) next = K;
+        } else {
+          next = P - DIEBACK * (P - K) * dt;
+          if (next < K) next = K;
+        }
+        // book the exact stored change so the ledger balances to the last bit
+        const delta = next - P;
+        this.biomass[c] = next;
+        if (delta > 0) grown += delta;
+        else died -= delta;
+      }
+    }
+    ledger.sunlightIn += grown;
+    ledger.plantDieoff += died;
+  }
+
+  total(): number {
+    let t = 0;
+    for (let c = 0; c < this.biomass.length; c++) t += this.biomass[c];
+    return t;
+  }
+}
+
+/** Growth multiplier from temperature: nothing below −8 °C, best 12–32 °C, falling above 38 °C. */
+export function temperatureFactor(t: number): number {
+  if (t <= -8) return 0;
+  if (t < 12) return (t + 8) / 20;
+  if (t <= 32) return 1;
+  if (t < 48) return Math.max(0.15, 1 - (t - 32) / 16);
+  return 0.15;
+}
+
+/** Capacity of a cell. Exported for unit tests. */
+export function capacityOf(biomeCap: number, moisture: number, baseMoist: number, seasonTemp: number, isWater: boolean): number {
+  if (biomeCap <= 0) return 0;
+  // wetter or drier than normal for this cell changes capacity (droughts, rainy periods)
+  const rain = Math.min(1.5, Math.max(0.3, 1 + 2 * (moisture - baseMoist)));
+  // winter die-back on land; water is buffered
+  const season = isWater ? 1 : Math.min(1, Math.max(0.25, (seasonTemp + 6) / 18));
+  return biomeCap * rain * season;
+}

@@ -1,0 +1,121 @@
+/**
+ * npm run check: runs every verification step and prints a plain-English pass/fail summary.
+ *  1. Type check          4. Performance benchmark
+ *  2. All Vitest tests    5. Browser visual check (Playwright, if available)
+ *  3. (grouped by kind: purity, unit, determinism, energy, evolution)
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { runBench } from '../bench/bench';
+import { runVisual } from '../e2e/visual';
+
+type Status = 'pass' | 'fail' | 'pending';
+interface Line {
+  status: Status;
+  text: string;
+  details?: string[];
+}
+const lines: Line[] = [];
+const add = (status: Status, text: string, details?: string[]): void => {
+  lines.push({ status, text, details });
+};
+const icon = (s: Status): string => (s === 'pass' ? '✅' : s === 'fail' ? '❌' : '⏳');
+
+mkdirSync('reports', { recursive: true });
+const node = process.execPath;
+
+// 1. type check
+console.log('Running the type check...');
+const tsc = spawnSync(node, ['node_modules/typescript/bin/tsc', '--noEmit'], { encoding: 'utf8' });
+if (tsc.status === 0) add('pass', 'The code compiles with no type errors.');
+else add('fail', 'The code has type errors.', (tsc.stdout + tsc.stderr).trim().split('\n').slice(0, 10));
+
+// 2. tests
+console.log('Running the automated tests (this can take a few minutes)...');
+const vitestOut = 'reports/vitest.json';
+spawnSync(node, ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', `--outputFile=${vitestOut}`], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'inherit'] });
+
+interface Assertion {
+  title: string;
+  ancestorTitles: string[];
+  status: string;
+  failureMessages: string[];
+}
+const groups: { key: string; label: string; pendingNote?: string }[] = [
+  { key: 'tests/unit/purity', label: 'The simulation core stays pure (no graphics, screen, unseeded randomness or clock time)' },
+  { key: 'tests/unit/rng', label: 'Seeded random numbers' },
+  { key: 'tests/unit/world', label: 'World generation, biomes and climate' },
+  { key: 'tests/unit/plants', label: 'Plant growth' },
+  { key: 'tests/unit/genetics', label: 'Genetics and recombination', pendingNote: 'not built yet: arrives in milestone b' },
+  { key: 'tests/unit/species', label: 'Species clustering', pendingNote: 'not built yet: arrives in milestone c' },
+  { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
+  { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
+  { key: 'tests/evolution/thermal', label: 'Evolution: cold vs hot populations adapt their temperature tolerance', pendingNote: 'not built yet: arrives in milestone c' },
+  { key: 'tests/evolution/camouflage', label: 'Evolution: colour comes to match the local biome under predation', pendingNote: 'not built yet: arrives in milestone d' },
+  { key: 'tests/evolution/predation', label: 'Evolution: predators push prey towards speed or defence', pendingNote: 'not built yet: arrives in milestone d' },
+];
+if (!existsSync(vitestOut)) {
+  add('fail', 'The test runner did not produce results.');
+} else {
+  const json = JSON.parse(readFileSync(vitestOut, 'utf8')) as { testResults: { name: string; assertionResults: Assertion[]; message?: string; status: string }[] };
+  const seen = new Set<string>();
+  for (const g of groups) {
+    const files = json.testResults.filter((f) => f.name.replace(/\\/g, '/').includes(g.key));
+    if (files.length === 0) {
+      add('pending', `${g.label}: ${g.pendingNote ?? 'no tests found'}`);
+      continue;
+    }
+    files.forEach((f) => seen.add(f.name));
+    const all = files.flatMap((f) => f.assertionResults);
+    const failed = all.filter((a) => a.status !== 'passed');
+    const fileErrors = files.filter((f) => f.status === 'failed' && f.assertionResults.length === 0).map((f) => f.message ?? 'file failed to run');
+    if (failed.length === 0 && fileErrors.length === 0) add('pass', `${g.label}: ${all.length} of ${all.length} tests passed.`);
+    else
+      add('fail', `${g.label}: ${failed.length} of ${all.length} tests failed.`, [
+        ...failed.map((a) => `${[...a.ancestorTitles, a.title].join(' › ')}: ${(a.failureMessages[0] ?? '').split('\n')[0]}`),
+        ...fileErrors,
+      ]);
+  }
+  for (const f of json.testResults) {
+    if (seen.has(f.name)) continue;
+    const failed = f.assertionResults.filter((a) => a.status !== 'passed');
+    add(failed.length ? 'fail' : 'pass', `Other tests in ${f.name.split('/tests/')[1] ?? f.name}: ${f.assertionResults.length - failed.length} of ${f.assertionResults.length} passed.`);
+  }
+}
+
+// 3. performance
+console.log('Measuring simulation speed...');
+const bench = runBench(3);
+writeFileSync('reports/bench.json', JSON.stringify(bench, null, 2));
+for (const r of bench) {
+  if (r.note) add('pending', `Speed with ${r.label}: ${r.note.replace(/\.$/, '').toLowerCase()}.`);
+  else add(r.ticksPerSecond > 0 ? 'pass' : 'fail', `Speed, ${r.label.toLowerCase()}: ${Math.round(r.ticksPerSecond).toLocaleString('en-US')} ticks per second (the simulation alone could run at up to ${Math.round(r.maxSpeed)}x).`);
+}
+
+// 4. visual
+console.log('Opening the game in a headless browser for the visual check...');
+const visual = await runVisual();
+writeFileSync('reports/visual.json', JSON.stringify(visual, null, 2));
+if (visual.skipped) add('pending', `Browser visual check skipped: ${visual.skipped}`);
+else {
+  const failed = visual.checks.filter((c) => !c.ok);
+  if (failed.length === 0) add('pass', `Browser visual check: ${visual.checks.length} of ${visual.checks.length} checks passed, ${visual.screenshots.length} screenshots saved in e2e/screenshots/.`);
+  else add('fail', `Browser visual check: ${failed.length} of ${visual.checks.length} checks failed.`, failed.map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`));
+  if (visual.softwareFps !== undefined)
+    add('pending', `Frame rate in this test browser: ${visual.softwareFps.toFixed(0)} fps. This uses software graphics (no graphics card), so it is NOT your real frame rate. Check the fps counter in the game on your own computer.`);
+}
+
+// summary
+console.log('\n================ CHECK SUMMARY ================\n');
+for (const l of lines) {
+  console.log(`${icon(l.status)} ${l.text}`);
+  for (const d of l.details ?? []) console.log(`     → ${d}`);
+}
+const fails = lines.filter((l) => l.status === 'fail').length;
+const passes = lines.filter((l) => l.status === 'pass').length;
+const pending = lines.filter((l) => l.status === 'pending').length;
+console.log('\n-----------------------------------------------');
+if (fails === 0) console.log(`ALL CHECKS PASSED: ${passes} passed, ${pending} not built yet or for information only.`);
+else console.log(`${fails} CHECK(S) FAILED. ${passes} passed, ${pending} not built yet or for information only.`);
+writeFileSync('reports/summary.json', JSON.stringify(lines, null, 2));
+process.exit(fails === 0 ? 0 : 1);
