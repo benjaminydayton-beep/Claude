@@ -1,7 +1,11 @@
 # Progress
 
 ## Current state
-**Milestone (c), selection and species: DONE** (2026-11-29). `npm run check` passes all checks that exist so far, including the key cold-vs-hot evolution test.
+**Milestone (d), full ecology and predation: BUILT, NOT YET SIGNED OFF** (2026-11-29). Two open items need the owner's decision:
+1. **Meat-eating does not evolve from a plant-eater start** (risk #1 confirmed).
+2. **The predation → armour/speed evolution test fails.** The camouflage test passes on every seed.
+
+Everything else passes: thermal evolution, camouflage evolution, energy conservation with carcasses, determinism, and the browser check. Milestone (c) remains the last fully verified milestone.
 
 ## Rollback points
 These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
@@ -160,7 +164,46 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - Three of them went extinct and four species are alive at day 150. All the splits are cold-adapted.
   - One became established in shallow coast, another in temperate forest.
 
-## Next: milestone (d), full ecology and predation
+## Milestone (d): what was built
+- **Traits:**
+  - diet (plant ↔ meat): plant efficiency 0.62·(1−d)^1.6, meat efficiency 0.85·d^0.8, meat 4× energy per bite
+  - aggression
+  - armour/toxins (resistance, hurts attackers, slows the animal)
+  - herding
+  - fear drive
+  - pigment cost on colour strength
+- **Carcasses:** deaths leave carcasses that can be scavenged and rot at 1 %/s. Rotting enriches the soil, which speeds plant growth by ×0.85 to ×1.45. The ledger books rotting.
+- **Hunting:**
+  - Hunters spot prey by sensing range × colour camouflage (OKLab vs the biome palette) × vegetation cover. They lock onto the most conspicuous animal in view.
+  - Attacks are mostly unsuccessful (logistic odds).
+  - Herds dilute risk, and hunters of the same species get in each other's way.
+  - Armour and toxins hurt attackers.
+- **Prey:**
+  - flee from hunting or close predators
+  - alarm calls spread fear through the herd
+  - herding instinct keeps groups together
+- **UI:**
+  - carcasses drawn in the world
+  - Life panel: meat-eaters, attacks/kills, carcasses
+  - inspector: digestion, hiddenness, fear
+  - hover info: soil fertility and cover
+  - the ledger lists rotting
+- **Tests:**
+  - **camouflage evolution passes** on 3 of 3 seeds: colour match 0.53/0.52/0.54 with predators vs 0.49/0.45/0.47 without, against a chance margin of 0.018 (×2 = 0.036)
+  - energy tests updated for carcasses
+  - the browser check covers carcasses and kills
+
+## Open decisions (owner)
+1. **Risk #1: carnivory did not emerge** from a plant-eater start in any 150-day run, including a start at diet 0.12.
+   - Diet always slides back down (0.048 → 0.023; 0.12 → 0.064).
+   - Carcasses are a real but small food source. With everyone interbreeding, a separate scavenger or hunter lineage can't split off.
+   - Placed predators *can* live by hunting, and with cover, realistic hunt odds and interference they coexist with prey in repeating cycles.
+2. **Predation → armour/speed test fails.**
+   - Under constant predation (with steady immigration), prey show no consistent change in armour or speed across 3 seeds (armour −0.005/+0.001/−0.007; speed +0.02/+0.12/−0.02).
+   - A probe showed slower prey *are* attacked more (1.04 vs 1.11), so there is a selection differential.
+   - The likely reason: predation causes only a few hundred deaths per run against thousands from other causes, and speed is already strongly selected for food and mates.
+
+## Next: milestone (d), remaining work (after the owner's decisions)
 1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
 2. Corpses: deaths become corpses that can be eaten and that decay into soil nutrients. Plant growth gets a soil factor. The ledger gets corpse and decay flows.
 3. Add the remaining ecology traits:

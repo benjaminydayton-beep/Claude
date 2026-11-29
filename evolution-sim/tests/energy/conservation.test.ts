@@ -14,16 +14,21 @@ describe('energy conservation', () => {
     expect(sim.ledger.sunlightIn).toBeGreaterThan(0);
     expect(sim.ledger.metabolism).toBeGreaterThan(0);
     expect(sim.ledger.digestionLoss).toBeGreaterThan(0);
-    expect(sim.ledger.deathLoss).toBeGreaterThan(0);
+    expect(sim.ledger.decay).toBeGreaterThan(0); // carcasses rot
+    expect(sim.ledger.deathLoss).toBeGreaterThanOrEqual(0); // only failed hybrid young land here
   });
 
-  it('with no food anywhere, no creature ever gains energy (it can only spend or pass it to young)', () => {
+  it('with no food anywhere (no plants, no carcasses), no creature ever gains energy (it can only spend or pass it to young)', () => {
     const sim = new Simulation({ seed: 12, founders: 300 });
     const p = sim.plants;
     sim.ledger.playerRemoved += p.total();
     p.biomass.fill(0);
     // freeze plant growth for this test
     (p as unknown as { step: () => void }).step = () => {};
+    // and take every carcass away as soon as it appears (booked as removed by the "player")
+    (sim.corpses as unknown as { add: (x: number, y: number, e: number, l: typeof sim.ledger) => void }).add = (_x, _y, e, l) => {
+      l.playerRemoved += e;
+    };
     const s = sim.population.store;
     for (let t = 0; t < 1500; t++) {
       const before = new Map<number, number>();

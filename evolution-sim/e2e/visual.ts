@@ -138,7 +138,7 @@ export async function runVisual(): Promise<VisualReport> {
       await page.waitForTimeout(1500);
     }
     const insp: string = await page.evaluate(() => window.__evo.inspectorText());
-    check('Clicking a creature opens the inspector (species, goal, condition, temperature, energy budget, traits, genome)', ['Species', 'Doing now', 'Energy reserve', 'Feels', 'Energy spent per second', 'Traits', 'Genome'].every((w) => insp.toLowerCase().includes(w.toLowerCase())), insp.replace(/\s+/g, ' ').slice(0, 90));
+    check('Clicking a creature opens the inspector (species, goal, condition, diet, temperature, energy budget, traits, genome)', ['Species', 'Doing now', 'Energy reserve', 'Digests', 'Feels', 'Energy spent per second', 'Traits', 'Genome'].every((w) => insp.toLowerCase().includes(w.toLowerCase())), insp.replace(/\s+/g, ' ').slice(0, 90));
     await shot('creature-inspector');
     await page.click('#inspector .follow').catch(() => undefined);
     await page.evaluate(() => window.__evo.setSpeed(5, false));
@@ -148,6 +148,11 @@ export async function runVisual(): Promise<VisualReport> {
     check('Follow keeps the inspector open while time passes', (await page.evaluate(() => window.__evo.inspectorText())).length > 50);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
+
+    // carcasses and predation counters
+    const corpseText = (await page.textContent('#pop-corpses')) ?? '';
+    const killText = (await page.textContent('#pop-kills')) ?? '';
+    check('Life panel shows carcasses and attacks/kills', corpseText.length > 0 && killText.includes('/'), `carcasses ${corpseText}, attacks/kills ${killText}`);
 
     // species list, event log, colour by species
     const speciesRows = await page.evaluate(() => document.querySelectorAll('#species-list .species-row').length);
