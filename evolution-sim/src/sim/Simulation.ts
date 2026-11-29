@@ -17,7 +17,7 @@ import { StatsHistory, SAMPLE_INTERVAL } from './stats/stats';
 import { SpeciesTracker, CHECK_INTERVAL } from './species/species';
 import { feltTemperature, thermalStress } from './creatures/physiology';
 import { sunFactor, hiddenness } from './behavior/behavior';
-import { RENDER_STRIDE, RB, type CreatureReport, type SpeciesSummary, type LogEntrySummary } from './protocol';
+import { RENDER_STRIDE, RB, type CreatureReport, type SpeciesSummary, type LogEntrySummary, type HistogramMessage } from './protocol';
 export { RENDER_STRIDE };
 
 export interface SimConfig {
@@ -331,8 +331,71 @@ export class Simulation {
       traitMeans: Array.from(r.traitMeans),
       x: r.x,
       y: r.y,
+      history: downsampleHistory(r.history, 150),
     }));
     return out.sort((a, b) => (a.extinctTick === null) === (b.extinctTick === null) ? b.population - a.population : a.extinctTick === null ? -1 : 1);
+  }
+
+  /**
+   * Distribution of one trait across a species (speciesId 0 = all creatures), in `bins` equal bins
+   * spanning the values present, plus the all-creature distribution on the same bins.
+   */
+  traitHistogram(speciesId: number, traitKey: string, bins = 24): Omit<HistogramMessage, 't'> {
+    const t = TRAITS.findIndex((d) => d.key === traitKey);
+    if (t < 0) throw new Error(`unknown trait ${traitKey}`);
+    const def = TRAITS[t];
+    const s = this.population.store;
+    // bins span the values actually present (all creatures), padded a little, within the trait's range
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      const v = s.traits[i * TRAIT_COUNT + t];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+    if (!Number.isFinite(lo)) {
+      lo = def.min;
+      hi = def.max;
+    }
+    const pad = Math.max((hi - lo) * 0.08, (def.max - def.min) * 0.01);
+    const min = Math.max(def.min, lo - pad);
+    const max = Math.min(def.max, hi + pad);
+    const counts = new Array(bins).fill(0);
+    const allCounts = new Array(bins).fill(0);
+    let sum = 0;
+    let allSum = 0;
+    let n = 0;
+    let all = 0;
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      const v = s.traits[i * TRAIT_COUNT + t];
+      const b = Math.min(bins - 1, Math.max(0, Math.floor(((v - min) / Math.max(1e-9, max - min)) * bins)));
+      allCounts[b]++;
+      allSum += v;
+      all++;
+      if (speciesId === 0 || s.species[i] === speciesId) {
+        counts[b]++;
+        sum += v;
+        n++;
+      }
+    }
+    return { speciesId, trait: traitKey, min, max, counts, allCounts, mean: n ? sum / n : 0, allMean: all ? allSum / all : 0, n };
+  }
+
+  /** Creatures per world cell, and the species of one creature per occupied cell. */
+  occupancy(): { density: Uint16Array; cellSpecies: Int32Array } {
+    const w = this.world;
+    const s = this.population.store;
+    const density = new Uint16Array(w.cells);
+    const cellSpecies = new Int32Array(w.cells);
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      const c = w.cellIndex(s.x[i], s.y[i]);
+      if (density[c] < 65535) density[c]++;
+      cellSpecies[c] = s.species[i];
+    }
+    return { density, cellSpecies };
   }
 
   /** Recent notable events, newest last. */
@@ -375,3 +438,13 @@ export function hslToPacked(h: number, sat: number, l: number): number {
   return (to255(r) << 16) | (to255(g) << 8) | to255(b);
 }
 
+
+/** Reduce a population history to at most `max` points, flattened [tick, pop, ...]. */
+function downsampleHistory(h: { tick: number; pop: number }[], max: number): number[] {
+  const step = Math.max(1, Math.ceil(h.length / max));
+  const out: number[] = [];
+  for (let i = 0; i < h.length; i += step) out.push(h[i].tick, h[i].pop);
+  const last = h[h.length - 1];
+  if (last && out[out.length - 2] !== last.tick) out.push(last.tick, last.pop);
+  return out;
+}

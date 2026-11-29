@@ -3,6 +3,7 @@ import { Renderer } from './render/Renderer';
 import { Hud, type HoverInfo } from './ui/hud';
 import { Inspector } from './ui/inspector';
 import { SpeciesPanel } from './ui/species';
+import { AnalysisPanel } from './ui/analysis';
 import { seedFromText } from './sim/core/rng';
 import { RENDER_STRIDE, RB, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
 import type { OverlayMode } from './render/colors';
@@ -127,10 +128,18 @@ const hud = new Hud(app, {
   onCreatureColors: (mode) => {
     renderer.creatures.colorMode = mode;
   },
+  onToggleAnalysis: () => analysis.toggle(),
+});
+
+const analysis = new AnalysisPanel(app, {
+  requestHistogram: (speciesId, trait) => send({ t: 'histogram', speciesId, trait }),
+  goTo: (x, y) => renderer.flyTo(x, y, 60),
+  showRanges: () => hud.selectOverlay('species'),
 });
 
 const speciesPanel = new SpeciesPanel(document.getElementById('life-section')!, {
   onGoTo: (x, y) => renderer.flyTo(x, y, 60),
+  onSelect: (id) => analysis.select(id),
 });
 
 /** Fly to a random living creature and select it. */
@@ -220,8 +229,12 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       hud.onFields(m);
       if (!debug.ready) debug.ready = true;
       break;
+    case 'histogram':
+      analysis.onHistogram(m);
+      break;
     case 'species':
       speciesPanel.update(m);
+      analysis.update(m);
       debug.speciesCount = m.species.filter((x) => x.extinctTick === null && x.population > 0).length;
       break;
     case 'inspect':

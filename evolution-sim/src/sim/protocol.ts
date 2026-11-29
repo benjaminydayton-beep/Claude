@@ -22,6 +22,8 @@ export type ToWorker =
   | { t: 'init'; seed: number; size?: number }
   | { t: 'speed'; multiplier: number; paused: boolean }
   | { t: 'inspect'; id: number }
+  /** Trait distribution for one species (or 0 = every creature). */
+  | { t: 'histogram'; speciesId: number; trait: string }
   /** The page finished handling a frame; the worker may send the next one (back-pressure). */
   | { t: 'ack' };
 
@@ -81,6 +83,8 @@ export interface SpeciesSummary {
   traitMeans: number[];
   x: number;
   y: number;
+  /** Population over time, flattened [tick, population, tick, population, ...] (at most ~150 points). */
+  history: number[];
 }
 
 export interface LogEntrySummary {
@@ -145,6 +149,9 @@ export interface FieldsMessage {
   plant: Float32Array;
   capacity: Float32Array;
   soil: Float32Array;
+  /** Creatures per cell, and the species of one creature in each occupied cell (0 = empty). */
+  density: Uint16Array;
+  cellSpecies: Int32Array;
 }
 
 export interface FrameMessage {
@@ -176,4 +183,18 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | ErrorMessage;
+export interface HistogramMessage {
+  t: 'histogram';
+  speciesId: number;
+  trait: string;
+  min: number;
+  max: number;
+  /** Counts per bin for the species, and for all creatures (same bins). */
+  counts: number[];
+  allCounts: number[];
+  mean: number;
+  allMean: number;
+  n: number;
+}
+
+export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | HistogramMessage | ErrorMessage;

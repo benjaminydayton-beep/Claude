@@ -2,12 +2,13 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (e), creature bodies built from genes.**
+> **Current stage: milestone (f), analysis: family tree, graphs, histograms.**
 > - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
 > - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
 > - Carcasses are scavenged and rot into the soil.
 > - Creatures' bodies are built from their genes: leg length, body shape, fins, spikes, fur, snout and teeth, head size, colour.
-> - Graphs, the family tree and other UI arrive in milestone (f).
+> - The Analysis drawer shows the species family tree, population history, trait distributions and an event log.
+> - Player tools and world events arrive in milestone (g).
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -42,6 +43,8 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Inspect a creature | click it. **Follow** keeps the camera on it; ✕ or Esc closes the panel |
 | Species | "Species" in the side panel lists every living species (click one to fly there). "Creature colours: By species" paints each species its own colour |
 | Event log | speciation, extinction and spread into new biomes; click an entry to fly there |
+| Analysis | the **📊 Analysis** button (or the **A** key): family tree, populations over time, trait histograms, filtered events. Click any species for its details |
+| More map views | **Crowding** (how many animals are in each spot) and **Species ranges** (who lives where) |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
 ## Other commands

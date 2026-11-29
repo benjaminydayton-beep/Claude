@@ -1,6 +1,8 @@
 # Progress
 
 ## Current state
+**Milestone (f), UI, graphs and phylogeny: verification in progress** (2026-11-29).
+
 **Milestone (e), procedural creature bodies: DONE** (2026-11-29). `npm run check`: all 18 checks pass. The browser check is 30 of 30. Creature bodies cost 1.7 ms of JavaScript per frame for about 1,000 creatures, in 11 draw calls.
 
 **Milestone (d), full ecology and predation: DONE, with one documented departure from the spec** (2026-11-29).
@@ -238,13 +240,37 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - `gallery.html` + `src/gallery.ts`: developer page with 20 sample gene combinations, including a 5-step plant-eater → predator lineage. Screenshots are in the browser check.
 - The browser check adds: a close-up of a real meat-eater (followed and selected), gallery screenshots, and the JavaScript cost of laying out creature bodies per frame.
 
-## Next: milestone (f), UI, graphs and phylogeny
-1. Interactive phylogenetic tree: zoom and pan, click a species, branches coloured by species, extinct species shown.
-2. Population graphs over time, stacked by species.
-3. Trait histograms per species (choose a trait).
-4. Heatmap overlays: population density and species ranges (biome, temperature, moisture and plants exist already).
-5. Event log improvements: filters by kind.
-6. UI smoke tests in the browser check for every panel.
+## Milestone (f): what was built
+- **Analysis drawer** (📊 button or the A key), with four tabs:
+  - **Family tree:** each species is a line from founding to extinction or now, with children joined to their parent. Line thickness shows peak population; extinct species are dashed with a †. Drag to pan, scroll to zoom time, click to select.
+  - **Populations:** stacked bands per species over time. Hover names a band, click selects it.
+  - **Traits:** a histogram for any species (or everyone) and any trait, with the all-creature outline and mean lines.
+  - **Events:** filter by kind; click an entry to fly there.
+- **Species detail column:**
+  - status, peak, founding day, home biome
+  - ancestry chain (clickable)
+  - population sparkline
+  - every trait's average vs the parent species (▲▼ where they differ by more than 3 % of the trait's range)
+  - buttons: fly there, show species ranges, trait histograms
+- **New map views:** crowding and species ranges.
+- **Bug fixed:** live-updating lists, logs and dropdowns used to swallow clicks and close open dropdowns. They now update in place.
+- **Tests:**
+  - unit: tree layout, population lookup, histogram counts
+  - browser checks: species details, all tabs, choosing a trait, crowding and range map views
+
+## Next: milestone (g), player tools and events
+1. A tool palette with brushes, plus an undo button. Undo rewinds to a snapshot taken just before the action, shows how far back it goes, and keeps the last 5 actions.
+2. **Terraform:** raise and lower terrain, add and remove water, raise land bridges and barriers. Rebuild water distances, biomes and the terrain mesh.
+3. **Paint biome** (sets local climate offsets to the biome's centre values).
+4. **Climate:** global temperature and rainfall sliders, and a season-speed setting.
+5. **Events:** ice age, warming, meteor (crater, deaths, dust winter), drought, plague (spreads with crowding), food boom.
+6. **Life tools:**
+   - spawn a base-template group
+   - drop in an invasive species copied from elsewhere
+   - cull an area
+   - add or remove food
+7. **Observation:** follow (exists), pin a species (highlight it on the map and in charts), bookmarks on the timeline.
+8. **Tests:** determinism with commands; every tool once in the browser, with undo; energy booking of player actions.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
@@ -257,11 +283,10 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (f) at step 1 above. Read `docs/ARCHITECTURE.md` §6.12 (UI) first.
+Start milestone (g) at step 1 above. Read `docs/ARCHITECTURE.md` §6.10 (player tools, undo) first. Command types are sketched in §5. They still need adding to `protocol.ts` and the worker.
 
-Where the data is:
-- Species records and history: `src/sim/species/species.ts`, sent via `speciesSummary()` / the `species` message.
-- Stats history: `src/sim/stats/stats.ts`.
+Where things are:
+- Undo needs full simulation snapshots: serialisation is planned for milestone (h), but undo needs it first, so build `Simulation.serialize/deserialize` here.
 - UI panels: `src/ui/`.
 
 Key files:

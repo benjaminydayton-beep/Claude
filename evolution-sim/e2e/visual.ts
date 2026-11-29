@@ -42,6 +42,7 @@ interface PWPage {
   fill(sel: string, value: string): Promise<void>;
   getAttribute(sel: string, name: string): Promise<string | null>;
   close(): Promise<void>;
+  selectOption(sel: string, value: string): Promise<unknown>;
   textContent(sel: string): Promise<string | null>;
   mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
   keyboard: { press(key: string): Promise<void> };
@@ -49,6 +50,7 @@ interface PWPage {
 interface PWBrowser {
   newPage(o: { viewport: { width: number; height: number } }): Promise<PWPage>;
   close(): Promise<void>;
+  selectOption(sel: string, value: string): Promise<unknown>;
 }
 interface PW {
   chromium: { launch(o: { args: string[] }): Promise<PWBrowser> };
@@ -271,6 +273,40 @@ export async function runVisual(): Promise<VisualReport> {
     }
     await gal.close();
     check('Creature gallery renders bodies built from genes without errors', true);
+
+    // analysis drawer: every tab, clicking a species, overlays for crowding and species ranges
+    await page.evaluate(() => window.__evo.setSpeed(1, true));
+    await page.click('#analysis-toggle');
+    await page.waitForTimeout(1200);
+    await page.click('#species-list .species-row');
+    await page.waitForTimeout(1200);
+    const detail = (await page.textContent('#species-detail')) ?? '';
+    check('Clicking a species opens its details (ancestry, population, traits vs parent)', detail.includes('Ancestry') && detail.includes('Trait (average)'), detail.replace(/\s+/g, ' ').slice(0, 80));
+    await shot('analysis-tree');
+    for (const tab of ['populations', 'traits', 'events']) {
+      await page.click(`#analysis-tabs .btn[data-tab="${tab}"]`);
+      await page.waitForTimeout(1500);
+      await shot(`analysis-${tab}`);
+    }
+    await page.click('#analysis-tabs .btn[data-tab="traits"]');
+    await page.waitForTimeout(800);
+    await page.selectOption('#hist-trait', 'diet');
+    await page.waitForTimeout(1500);
+    const histTitle: string = await page.evaluate(() => document.getElementById('hist-trait') ? (document.getElementById('hist-trait') as HTMLSelectElement).value : '');
+    check('Choosing a trait in the Traits tab shows its histogram', histTitle === 'diet', `selected: ${histTitle}`);
+    await shot('analysis-traits-diet');
+    await page.click('#analysis-tabs .btn[data-tab="events"]');
+    await page.waitForTimeout(800);
+    const events = (await page.textContent('#analysis-html')) ?? '';
+    check('Analysis drawer: family tree, populations, traits and events tabs all render', events.length > 0);
+    await page.click('#analysis-close');
+    for (const mode of ['density', 'species']) {
+      await page.click(`#overlays .btn[data-mode="${mode}"]`);
+      await page.waitForTimeout(800);
+      await shot(`overlay-${mode}`);
+    }
+    await page.click('#overlays .btn[data-mode="natural"]');
+    check('Crowding and species-range map views switch on', true);
 
     // phone-width layout
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

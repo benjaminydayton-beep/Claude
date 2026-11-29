@@ -60,8 +60,9 @@ function postFields(s: Simulation): void {
     plant,
     capacity: s.plants.capacity.slice(),
     soil: s.plants.soil.slice(),
+    ...s.occupancy(),
   };
-  post(msg, [msg.biome.buffer, msg.seasonTemp.buffer, msg.moisture.buffer, msg.plant.buffer, msg.capacity.buffer, msg.soil.buffer]);
+  post(msg, [msg.biome.buffer, msg.seasonTemp.buffer, msg.moisture.buffer, msg.plant.buffer, msg.capacity.buffer, msg.soil.buffer, msg.density.buffer, msg.cellSpecies.buffer]);
   meatEaters = s.meatEaterCount();
   lastFieldsBiomeVersion = s.biomeVersion;
   post({ t: 'species', tick: s.tick, species: s.speciesSummary(), log: s.eventLog() });
@@ -180,6 +181,8 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       postFields(sim);
       lastFieldsPost = lastTime;
       if (!timer) loop();
+    } else if (msg.t === 'histogram') {
+      if (sim) post({ t: 'histogram', ...sim.traitHistogram(msg.speciesId, msg.trait) });
     } else if (msg.t === 'inspect') {
       post({ t: 'inspect', id: msg.id, report: sim ? sim.inspect(msg.id) : null });
     } else if (msg.t === 'speed') {

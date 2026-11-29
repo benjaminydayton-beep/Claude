@@ -11,6 +11,7 @@ export interface HudCallbacks {
   onVisitBiome(biomeId: number): void;
   onFindCreature(): void;
   onCreatureColors(mode: 'genes' | 'species'): void;
+  onToggleAnalysis(): void;
 }
 
 export interface HoverInfo {
@@ -62,6 +63,7 @@ export class Hud {
         <div id="speed-actual" class="dim"></div>
         <div id="date"></div>
         <div id="fps" class="dim"></div>
+        <button id="analysis-toggle" class="btn" title="Family tree, population history, trait charts, events (A)">📊 Analysis</button>
         <button id="panel-toggle" class="btn" title="Show / hide the side panel">☰</button>
       </header>
       <aside id="panel">
@@ -184,6 +186,10 @@ export class Hud {
       this.biomeRows.set(b.id, tr);
     }
     $('#find-creature').onclick = () => cb.onFindCreature();
+    $('#analysis-toggle').onclick = () => cb.onToggleAnalysis();
+    window.addEventListener('keydown', (e) => {
+      if ((e.key === 'a' || e.key === 'A') && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) cb.onToggleAnalysis();
+    });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#creature-colors .btn')) {
       b.onclick = () => {
         for (const o of document.querySelectorAll('#creature-colors .btn')) o.classList.toggle('on', o === b);

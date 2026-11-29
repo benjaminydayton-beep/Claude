@@ -52,6 +52,7 @@ const groups: { key: string; label: string; pendingNote?: string }[] = [
   { key: 'tests/unit/spatial', label: 'Neighbour search (spatial hash) matches a full check' },
   { key: 'tests/unit/population', label: 'Creatures live, breed and die sensibly' },
   { key: 'tests/unit/species', label: 'Species: clustering, splitting, extinction, hybrid viability, deterministic names' },
+  { key: 'tests/unit/phylo', label: 'Family-tree layout, population history and trait histograms' },
   { key: 'tests/determinism', label: 'Determinism (same seed → identical history)' },
   { key: 'tests/energy', label: 'Energy conservation (nothing gains energy from nothing)' },
   { key: 'tests/evolution/thermal', label: 'EVOLUTION: cold and hot populations evolve apart in preferred temperature, beyond random drift' },

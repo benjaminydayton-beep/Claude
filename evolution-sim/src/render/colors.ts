@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { BIOMES, B } from '../sim/world/biomes';
 
-export type OverlayMode = 'natural' | 'temperature' | 'moisture' | 'plants';
+export type OverlayMode = 'natural' | 'temperature' | 'moisture' | 'plants' | 'density' | 'species';
 
 export const OVERLAYS: { mode: OverlayMode; label: string; legend: string }[] = [
   { mode: 'natural', label: 'Natural', legend: 'Biome colours. Ground turns browner where plants are sparse; snow settles in winter.' },
   { mode: 'temperature', label: 'Temperature', legend: 'Dark blue −25 °C · light blue 0 °C · cream 10 °C · orange 22 °C · red 32 °C+ (current season; the day/night swing of ±3 °C is shown in the hover info)' },
   { mode: 'moisture', label: 'Moisture', legend: 'Brown = dry · blue = wet' },
   { mode: 'plants', label: 'Plant food', legend: 'Dark = bare · bright green = full (relative to the biome’s best)' },
+  { mode: 'density', label: 'Crowding', legend: 'How many creatures are in each spot: dark = none · yellow = a few · red = crowded (8+)' },
+  { mode: 'species', label: 'Species ranges', legend: 'Where each species lives, in its species colour (same colours as the species list). Grey = empty' },
 ];
 
 const tmp = new THREE.Color();
@@ -20,6 +22,8 @@ export interface CellFields {
   seasonTemp: Float32Array;
   moisture: Float32Array;
   plant: Float32Array;
+  density?: Uint16Array;
+  cellSpecies?: Int32Array;
 }
 
 /** Colour of one cell for the given overlay. Writes into `out`. */
@@ -27,6 +31,16 @@ export function cellColor(mode: OverlayMode, c: number, elevation: number, f: Ce
   const b = f.biome[c];
   const t = f.seasonTemp[c];
   if (mode === 'temperature') return temperatureRamp(t, out);
+  if (mode === 'density') {
+    const d = f.density ? f.density[c] : 0;
+    if (d === 0) return out.setRGB(0.12, 0.12, 0.14);
+    return out.setRGB(0.95, 0.85, 0.2).lerp(tmp.setRGB(0.9, 0.12, 0.08), Math.min(1, (d - 1) / 7));
+  }
+  if (mode === 'species') {
+    const sp = f.cellSpecies ? f.cellSpecies[c] : 0;
+    if (sp === 0) return out.setRGB(0.32, 0.33, 0.34);
+    return out.setHex(speciesColor(sp));
+  }
   if (mode === 'moisture') return out.setRGB(0.55, 0.42, 0.25).lerp(tmp.setRGB(0.15, 0.4, 0.9), f.moisture[c]);
   const cap = BIOMES[b].capacity;
   const frac = cap > 0 ? Math.min(1, f.plant[c] / cap) : 0;

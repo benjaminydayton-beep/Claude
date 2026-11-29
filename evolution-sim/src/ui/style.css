@@ -132,3 +132,39 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1b2e; }
 .log.founding { border-color: #f0c04b; }
 .row.small { margin-top: 6px; gap: 8px; flex-wrap: wrap; }
 .warn { color: #f0a04b; }
+
+#analysis {
+  position: absolute; left: 8px; right: 356px; bottom: 8px; height: 42vh; min-height: 260px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(6px);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#analysis header { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+#analysis header .spacer { flex: 1; }
+#analysis .body { flex: 1; display: grid; grid-template-columns: 1fr 330px; min-height: 0; }
+#analysis .main { position: relative; min-width: 0; min-height: 0; }
+#analysis-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+#analysis-html { position: absolute; inset: 0; overflow-y: auto; padding: 8px 10px; }
+#analysis-html:has(.hist-controls) { inset: 0 0 auto 0; overflow: visible; }
+.hist-controls { display: flex; gap: 14px; flex-wrap: wrap; }
+.hist-controls select { background: rgba(0, 0, 0, 0.35); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; max-width: 240px; }
+.event-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.event-list { display: flex; flex-direction: column; gap: 3px; }
+#analysis-tip { position: absolute; pointer-events: none; background: var(--bg-solid); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: 220px; }
+#species-detail { border-left: 1px solid var(--line); padding: 8px 10px; overflow-y: auto; }
+#species-detail h3 { margin: 2px 0 6px; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+#species-detail a { color: #8fc8ff; cursor: pointer; text-decoration: underline; }
+#species-detail .spark { width: 100%; height: 46px; background: rgba(0, 0, 0, 0.25); border-radius: 6px; }
+.detail-traits { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.detail-traits td, .detail-traits th { padding: 1px 4px; text-align: left; font-size: 12px; }
+.detail-traits th { color: var(--dim); font-weight: 500; }
+.detail-traits .num { text-align: right; font-variant-numeric: tabular-nums; }
+.up { color: #7fd36b; }
+.down { color: #f0a04b; }
+body.analysis-open #inspector { bottom: calc(42vh + 20px); }
+body.analysis-open #hint { display: none; }
+
+@media (max-width: 720px) {
+  #analysis { right: 8px; height: 55vh; }
+  #analysis .body { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  #species-detail { border-left: none; border-top: 1px solid var(--line); max-height: 30vh; }
+}
