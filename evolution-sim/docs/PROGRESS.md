@@ -88,7 +88,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - purity lint
   - 35 tests: random numbers, world, climate, plants, genetics, spatial hash, population, determinism, energy conservation (including "no food → no creature ever gains energy")
   - benchmark with creature counts
-  - Playwright browser check: 27 checks, 18 screenshots, no console errors
+  - Playwright browser check: 26 checks, 19 screenshots, no console errors. The speed check verifies that the speed shown on screen is honest (averaged over 6 s); it doesn't require a fixed 100x, because that depends on the computer and the population
 
 ## Measured
 - **Simulation speed (headless):**
@@ -105,7 +105,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - The population cycles between about 400 and 2,100 (boom and bust against plant regrowth) and reached 19 generations.
   - Body size fell 1.02 → 0.66 kg, speed rose 1.02 → 1.27, metabolism rose 1.00 → 1.15, sensory range fell 8.0 → 6.1 m, and lifespan rose 3.0 → 3.65 days.
   - This is selection for fast-maturing, fast, cheap-to-run grazers in a world with no predators.
-- 100x in the browser: the game reports about 100x with the default population.
+- 100x in the test browser averaged about 80–92x. It swings between about 55x and 100x as the population rises and falls, and the on-screen number tracks the real speed second by second.
 - Frame rate on a real GPU: **not measurable here**. The test browser uses software graphics and shows about 3 fps. Owner to read the in-game fps counter.
 
 ## Next: milestone (c), selection and species

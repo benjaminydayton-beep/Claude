@@ -19,6 +19,9 @@ let lastFieldsPost = 0;
 let lastFieldsBiomeVersion = -1;
 let speedWindow: { time: number; ticks: number }[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
+/** Frames sent but not yet acknowledged by the page. If the page falls behind, we wait. */
+let framesInFlight = 0;
+const MAX_FRAMES_IN_FLIGHT = 2;
 
 /** Maximum milliseconds of simulation work per loop iteration, so the worker stays responsive. */
 const BUDGET_MS = 14;
@@ -135,8 +138,15 @@ function runLoop(sim: Simulation): void {
     // if we cannot keep up, drop the backlog instead of spiralling
     if (owed > TICKS_PER_SECOND * multiplier * 0.25) owed = 0;
   }
-  postFrame(sim, now);
-  if (now - lastFieldsPost > FIELDS_EVERY_MS || sim.biomeVersion !== lastFieldsBiomeVersion) {
+  if (framesInFlight < MAX_FRAMES_IN_FLIGHT) {
+    framesInFlight++;
+    postFrame(sim, now);
+  } else {
+    // keep the speed measurement up to date even while the page is catching up
+    speedWindow.push({ time: now, ticks: sim.tick });
+    while (speedWindow.length > 2 && now - speedWindow[0].time > 1000) speedWindow.shift();
+  }
+  if (framesInFlight < MAX_FRAMES_IN_FLIGHT && (now - lastFieldsPost > FIELDS_EVERY_MS || sim.biomeVersion !== lastFieldsBiomeVersion)) {
     lastFieldsPost = now;
     postFields(sim);
   }
@@ -145,7 +155,10 @@ function runLoop(sim: Simulation): void {
 ctx.onmessage = (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   try {
-    if (msg.t === 'init') {
+    if (msg.t === 'ack') {
+      framesInFlight = Math.max(0, framesInFlight - 1);
+    } else if (msg.t === 'init') {
+      framesInFlight = 0;
       sim = new Simulation({ seed: msg.seed, size: msg.size });
       owed = 0;
       speedWindow = [];

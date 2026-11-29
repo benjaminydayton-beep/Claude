@@ -107,6 +107,8 @@ else {
   const failed = visual.checks.filter((c) => !c.ok);
   if (failed.length === 0) add('pass', `Browser visual check: ${visual.checks.length} of ${visual.checks.length} checks passed, ${visual.screenshots.length} screenshots saved in e2e/screenshots/.`);
   else add('fail', `Browser visual check: ${failed.length} of ${visual.checks.length} checks failed.`, failed.map((c) => `${c.name}${c.detail ? ` (${c.detail})` : ''}`));
+  if (visual.measuredTopSpeed !== undefined)
+    add('pending', `At the 100x setting the test browser averaged ${visual.measuredTopSpeed.toFixed(0)}x. This workspace has 4 shared processor cores and no graphics card; your own computer may differ.`);
   if (visual.softwareFps !== undefined)
     add('pending', `Frame rate in this test browser: ${visual.softwareFps.toFixed(0)} fps. This uses software graphics (no graphics card), so it is NOT your real frame rate. Check the fps counter in the game on your own computer.`);
 }

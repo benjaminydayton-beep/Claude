@@ -191,6 +191,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       else inspector.showDead(m.id);
       break;
     case 'frame':
+      send({ t: 'ack' });
       lastFrame = m;
       renderer.creatures.update(m.creatures, m.creatureCount);
       // on a new world, start the camera near a herd so creatures are visible straight away

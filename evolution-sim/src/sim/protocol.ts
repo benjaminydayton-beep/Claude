@@ -12,7 +12,9 @@ export const RENDER_STRIDE = 8;
 export type ToWorker =
   | { t: 'init'; seed: number; size?: number }
   | { t: 'speed'; multiplier: number; paused: boolean }
-  | { t: 'inspect'; id: number };
+  | { t: 'inspect'; id: number }
+  /** The page finished handling a frame; the worker may send the next one (back-pressure). */
+  | { t: 'ack' };
 
 export interface CreatureReport {
   id: number;
