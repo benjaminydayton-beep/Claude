@@ -28,7 +28,7 @@ export interface SimConfig {
   /** Founding plant-eaters placed at world creation (default 400, in groups of 40). */
   founders?: number;
   /**
-   * Founding meat-eaters placed at world creation (default 15, in groups of 5 near plant-eater
+   * Founding meat-eaters placed at world creation (default 20, in groups of 4 near plant-eater
    * groups). They come from a simple meat-eater template and evolve freely from there.
    * (Owner's decision, 2026-11-29: carnivory did not evolve from plant-eaters alone in practical time.)
    */
@@ -47,7 +47,7 @@ export const FIELD_INTERVAL = 20;
 /** Ticks between biome reclassification. */
 export const BIOME_INTERVAL = 200;
 const FOUNDER_GROUP = 40;
-const PREDATOR_GROUP = 5;
+const PREDATOR_GROUP = 4;
 /** The simple meat-eater template for founding predators (all other traits = base template). */
 export const PREDATOR_TEMPLATE = { diet: 0.85, aggression: 0.5, size: 1.4, speed: 1.15 };
 
@@ -78,7 +78,7 @@ export class Simulation {
   biomeVersion = 0;
 
   constructor(cfg: SimConfig) {
-    this.cfg = { seed: cfg.seed >>> 0, size: cfg.size ?? 128, yearDays: cfg.yearDays ?? DEFAULT_YEAR_DAYS, founders: cfg.founders ?? 400, predatorFounders: cfg.predatorFounders ?? (cfg.founders === 0 ? 0 : 15) };
+    this.cfg = { seed: cfg.seed >>> 0, size: cfg.size ?? 128, yearDays: cfg.yearDays ?? DEFAULT_YEAR_DAYS, founders: cfg.founders ?? 400, predatorFounders: cfg.predatorFounders ?? (cfg.founders === 0 ? 0 : 20) };
     this.founderTemplate = cfg.founderTraits ? templateFor(cfg.founderTraits) : undefined;
     this.rng = new Rng(this.cfg.seed);
     this.climateRng = this.rng.fork('climate');
