@@ -40,8 +40,10 @@ const AGGRESSION = T.aggression;
 const SOCIALITY = T.sociality;
 const CONTINUE_BONUS = 0.08;
 const FOOD_SAMPLES = 7;
-/** Reusable neighbour buffer (at most this many candidates are considered). */
+/** Reusable neighbour buffers. Within sight, at most 64 neighbours are considered (enough to see
+ *  herd-mates and threats, and keeps dense herds affordable); mate calls consider up to 256. */
 const NEAR = new Int32Array(256);
+const NEAR_SIGHT = new Int32Array(64);
 /**
  * Pace (fraction of top speed) for each action. Hunters sprint (1.1) during a chase, so prey that
  * are slower than the hunter get caught and only genuinely fast prey escape. Sprinting is paid for:
@@ -54,8 +56,10 @@ const COMFORT_DIRS = 6;
 export const MATE_CALL_RANGE = 2.5;
 /** Fraction of a full energy reserve a creature needs before it will breed. */
 export const BREED_RESERVE = 0.4;
-/** Only creatures that absorb at least this much of meat bother with carcasses or hunting. */
+/** Only creatures that absorb at least this much of meat bother with carcasses... */
 const MIN_MEAT_EFF = 0.02;
+/** ...and at least this much before hunting is ever worth a chase. */
+const MIN_HUNT_EFF = 0.15;
 /** Ticks after being attacked during which a creature is terrified. */
 export const ATTACK_MEMORY_TICKS = 60;
 
@@ -165,7 +169,9 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   // ---- carcasses ----
   let corpse = -1;
   let corpseValue = 0;
-  if (effMeat >= MIN_MEAT_EFF) {
+  // only look for carcasses when one could beat the plants on offer (saves a search for plant-eaters)
+  const bestCorpseValue = (effMeat * MEAT_BITE) / PLANT_EFF_MAX;
+  if (effMeat >= MIN_MEAT_EFF && (bestCorpseValue > 0.8 * grazeValue || hunger > 0.6)) {
     corpse = ctx.corpses.nearest(x, y, R, 2);
     if (corpse >= 0) {
       const cdx = ctx.corpses.x[corpse] - x;
@@ -187,10 +193,10 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   let herdN = 0;
   let herdX = 0;
   let herdY = 0;
-  const hunting = effMeat >= MIN_MEAT_EFF;
-  const n = ctx.hash.query(x, y, R, NEAR);
+  const hunting = effMeat >= MIN_HUNT_EFF;
+  const n = ctx.hash.query(x, y, R, NEAR_SIGHT);
   for (let k = 0; k < n; k++) {
-    const o = NEAR[k];
+    const o = NEAR_SIGHT[k];
     if (o === slot || !s.alive[o]) continue;
     const dx = s.x[o] - x;
     const dy = s.y[o] - y;

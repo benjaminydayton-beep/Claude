@@ -176,7 +176,10 @@ export async function runVisual(): Promise<VisualReport> {
 
     // hover tooltip
     await page.mouse.move(560, 430);
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(300);
+    await page.mouse.move(565, 433);
+    // the test browser draws only a few frames a second: give the hover info time to appear
+    await page.waitForFunction(() => !document.getElementById('tooltip')!.hidden, null, { timeout: 8000 }).catch(() => undefined);
     const tip = await page.evaluate(() => {
       const t = document.getElementById('tooltip')!;
       return { hidden: t.hidden, text: t.textContent ?? '' };
