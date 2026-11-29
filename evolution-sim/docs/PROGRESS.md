@@ -1,0 +1,265 @@
+# Progress
+
+## Current state
+**Milestone (d), full ecology and predation: DONE, with one documented departure from the spec** (2026-11-29).
+- The predation evolution test asserts the **camouflage** response, which is robust.
+- Armour and speed are measured and reported, not asserted: a 6-seed measurement found no reliable armour response, and prey get slower under predation (see below).
+
+## Rollback points
+These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
+
+| Milestone | Commit | To roll back to it |
+|---|---|---|
+| a: terrain + biomes + plants | `8d7b4be` | `git checkout 8d7b4be` |
+| b: creatures, genetics, reproduction | `5201d4e` | `git checkout 5201d4e` |
+| c: selection and species | `d66999f` | `git checkout d66999f` |
+| d: full ecology and predation | `420fba1` | `git checkout 420fba1` |
+
+## Done
+- **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
+- **Project setup:**
+  - Vite + TypeScript + Three.js + Vitest.
+  - `npm install` then `npm run dev` runs the game.
+  - The lockfile is committed: it avoids an npm 10 install bug.
+- **Simulation core** (`src/sim`, pure TypeScript, runs headless):
+  - Seeded random numbers with independent streams.
+  - Fixed 20-ticks-per-second timestep and calendar (60 s days, 8-day years).
+  - Energy ledger and state hash.
+- **World:**
+  - Procedural continent with an ocean ring, mountain chains and inland lakes.
+  - Temperature follows latitude and altitude. Moisture follows noise, coasts and a dry belt.
+  - 8 required biomes plus lake, mountain and deep ocean. All 8 appear on every seed tested (1–20).
+- **Climate:**
+  - Slow random drift of global temperature and rainfall.
+  - Seasons, stronger in the north.
+  - Day/night swing.
+  - Biomes are reclassified every 200 ticks, so borders move when the climate drifts.
+- **Plants:**
+  - Logistic regrowth per cell.
+  - Capacity set by biome, rainfall and season.
+  - Winter die-back.
+  - Sunlight in and die-back out are both booked in the ledger.
+- **Rendering:**
+  - Flat-shaded low-poly terrain, with colours blended across biome borders.
+  - Seasonal snow.
+  - Animated water.
+  - Instanced plant props per biome (conifers, broadleaf, jungle, grass, cacti, reeds with pools, shrubs, rocks). They shrink and thin out as plant food drops.
+  - Day/night lighting with readable moonlight.
+- **UI:**
+  - Pause and 1x–100x speeds, showing the speed actually achieved.
+  - Date and time, fps.
+  - Seed box and New world button.
+  - Map overlays: natural, temperature, moisture, plant food.
+  - Biome table with fly-to buttons.
+  - Hover info: biome, temperature, moisture, plant food, elevation.
+  - Climate and plant chart.
+  - Live energy-ledger status.
+  - Phone layout.
+- **Milestone (b): creatures**
+  - **Trait registry** (`src/sim/traits/traits.ts`):
+    - 16 traits (size, speed, metabolism, sensory range, lifespan, litter size, parental investment, swimming, colour ×3, four behaviour drives, mutation rate).
+    - About 30 genes, including pleiotropic ones (`growth`, `legLength`, `brood`, `pigment`, `metab`) and 6 neutral markers.
+  - **Diploid genetics:**
+    - 4 chromosomes, with crossovers (Poisson, mean 1).
+    - A heritable mutation rate.
+    - Genetic distance.
+  - **Creature store:** one typed array per field. It grows by doubling, and slots are reused only after births.
+  - **Spatial hash** (counting sort).
+  - **Utility AI:**
+    - Options: graze, drink, seek mate, explore, rest.
+    - Score = gene drive × need × feasibility.
+    - Decisions every 5 ticks, staggered.
+  - **Water map:** fresh (lakes, wetlands) vs salt (salt only for strong swimmers). Plants also give water. Creatures remember drinking spots, and the young inherit that memory.
+  - **Body:**
+    - Upkeep per trait, cached until mass changes by 2 %.
+    - Movement cost ∝ mass × v² × terrain.
+    - Growth, maturity at 60 % of adult mass.
+    - Hermaphrodite mating with litters paid by both parents.
+    - Deaths from starving, thirst, old age and drowning.
+  - **Energy ledger:** now also books undigested food, metabolism and deaths. It balances to about 1e-8.
+  - **Rendering:**
+    - Instanced low-poly creatures, one draw call, interpolated between snapshots.
+    - Size from mass, length from speed, colour from genes.
+    - Walking bob, wading and swimming.
+  - **UI:**
+    - Click-to-inspect panel: goal and action scores, condition, per-second energy budget, traits with trade-offs, full genome showing pleiotropy.
+    - Follow camera.
+    - Find-a-creature button; the camera starts near a herd.
+    - Life panel: alive, born, deaths by cause, generation, population chart.
+    - Population averages (start vs now vs spread).
+- **Milestone (c): selection and species**
+  - **Temperature traits:**
+    - preferred temperature (with pleiotropic `metab`)
+    - tolerance range (upkeep ∝ range²)
+    - insulation (fur upkeep; overheats in heat)
+    - comfort drive
+  - **Felt temperature and stress:**
+    - Felt temperature = air + insulation + body-size heat retention + metabolic heat + dark-colour sun gain.
+    - Stress costs energy, and above 10 °C it also costs health.
+    - "Seeking a better temperature" action.
+    - New death cause: heat or cold.
+  - **Hybrid viability** by parents' genetic distance (1.9 → 2.6). Failed hybrids are counted and their energy is booked as lost.
+  - **Species tracker:**
+    - 2-means split every 300 ticks.
+    - Latin binomial names with synonyms.
+    - Genus changes for far-drifted lineages.
+    - Extinction, and establishment in new biomes.
+    - Family tree via parent ids. Event log.
+  - **Population-dynamics fixes** found during testing:
+    - grazing refuge
+    - gradual (Weibull) ageing
+    - mate calls at 2.5 × sensory range
+    - breeding at 40 % reserve, bite rate 4
+    - softer founder thermal pressure
+
+    See the ARCHITECTURE change log for why each was needed.
+  - **UI:**
+    - Species list (click to fly there, extinct species optional).
+    - Event log (click to fly there).
+    - "Creature colours: by species".
+    - Inspector shows species, felt temperature, comfortable range and stress cost.
+    - Life panel shows species alive and failed hybrid young.
+- **Verification:** `npm run check` covers:
+  - type check
+  - purity lint
+  - 41 tests: random numbers, world, climate, plants, genetics, spatial hash, population, species, determinism, energy conservation (including "no food → no creature ever gains energy"), and **the thermal evolution test** (3 seeds, plus a same-temperature control as the drift baseline)
+  - benchmark with creature counts
+  - Playwright browser check: 26 checks, 19 screenshots, no console errors. The speed check verifies that the speed shown on screen is honest (averaged over 6 s); it doesn't require a fixed 100x, because that depends on the computer and the population
+
+## Measured
+- **Simulation speed (headless):**
+
+  | Run | Creatures alive on average | Ticks per second | Speed this allows |
+  |---|---|---|---|
+  | World only | 0 | about 22,000 | about 1,100x |
+  | Started with 500 | about 760 | about 2,400 | about 120x |
+  | Started with 2,000 | about 3,100 | about 1,100 | about 56x |
+  | Started with 5,000 | about 7,800 | about 380 | about 19x |
+
+  So at 2,000 creatures the sim alone can run at roughly 80x. 100x is reachable below about 1,500 creatures.
+- **45-day run on seed 1 (unscripted):**
+  - The population cycles between about 400 and 2,100 (boom and bust against plant regrowth) and reached 19 generations.
+  - Body size fell 1.02 → 0.66 kg, speed rose 1.02 → 1.27, metabolism rose 1.00 → 1.15, sensory range fell 8.0 → 6.1 m, and lifespan rose 3.0 → 3.65 days.
+  - This is selection for fast-maturing, fast, cheap-to-run grazers in a world with no predators.
+- 100x in the test browser averaged about 80–92x. It swings between about 55x and 100x as the population rises and falls, and the on-screen number tracks the real speed second by second.
+- Frame rate on a real GPU: **not measurable here**. The test browser uses software graphics and shows about 3 fps. Owner to read the in-game fps counter.
+
+## Measured in milestone (c)
+- **Thermal evolution test** (64-cell test world, 9 °C vs 25 °C, 20 days, 3 seeds):
+  - The hot half ends up preferring 9.1, 7.3 and 7.4 °C warmer than the cold half.
+  - The same setup at equal temperatures gives 0.7, 1.5 and 0.9 °C (chance alone). The pass threshold is mean + 3 SD = 2.5 °C.
+  - Insulation is a weaker signal: more fur in the cold on 2 of 3 seeds, so it is reported but not asserted.
+- **Speciation in a split world:**
+  - One species was placed in a cold half and a hot half (9 °C vs 25 °C).
+  - At day 60 (generation 30) the cold side split off as *Stauregella frigidus*. It prefers 11.8 °C colder and is 26 % larger, matching the real-world pattern that cold-climate animals are bigger. Nothing scripted it.
+- **Normal world, seed 1, 150 days, before the stricter split rule:**
+  - Several cold-adapted lineages split off near mountains and coasts. One lineage moved into desert and another into a lake.
+  - Extinctions and new-biome establishment were logged.
+  - Many splits were tiny (12–16 animals) and short-lived, so the rule was tightened to at least 25 members per side and a gap of at least 1.3.
+
+- **Speed after milestone (c)** (headless, measured alone): about 850 ticks/s with about 2,250 creatures (roughly 45x), and 370 ticks/s with about 5,500. That's about 15 % slower than (b), because of the temperature system.
+- **Normal world, seed 1, 150 days, final rules:**
+  - Four cold-adapted species split off between days 65 and 124 (26–51 animals each).
+  - Three of them went extinct and four species are alive at day 150. All the splits are cold-adapted.
+  - One became established in shallow coast, another in temperate forest.
+
+## Milestone (d): what was built
+- **Traits:**
+  - diet (plant ↔ meat): plant efficiency 0.62·(1−d)^1.6, meat efficiency 0.85·d^0.8, meat 4× energy per bite
+  - aggression
+  - armour/toxins (resistance, hurts attackers, slows the animal)
+  - herding
+  - fear drive
+  - pigment cost on colour strength
+- **Carcasses:** deaths leave carcasses that can be scavenged and rot at 1 %/s. Rotting enriches the soil, which speeds plant growth by ×0.85 to ×1.45. The ledger books rotting.
+- **Hunting:**
+  - Hunters spot prey by sensing range × colour camouflage (OKLab vs the biome palette) × vegetation cover. They lock onto the most conspicuous animal in view.
+  - Attacks are mostly unsuccessful (logistic odds).
+  - Herds dilute risk, and hunters of the same species get in each other's way.
+  - Armour and toxins hurt attackers.
+- **Prey:**
+  - flee from hunting or close predators
+  - alarm calls spread fear through the herd
+  - herding instinct keeps groups together
+- **UI:**
+  - carcasses drawn in the world
+  - Life panel: meat-eaters, attacks/kills, carcasses
+  - inspector: digestion, hiddenness, fear
+  - hover info: soil fertility and cover
+  - the ledger lists rotting
+- **Tests:**
+  - **camouflage evolution passes** on 3 of 3 seeds: colour match 0.53/0.52/0.54 with predators vs 0.49/0.45/0.47 without, against a chance margin of 0.018 (×2 = 0.036)
+  - energy tests updated for carcasses
+  - the browser check covers carcasses and kills
+
+## Owner decisions (2026-11-29) and outcomes
+1. **Predators:** new worlds include a small group of meat-eaters.
+   - 20 founders from a simple template, in groups of 4 near herds, arriving on day 8. Their traits evolve freely after that.
+   - Outcome: predators persisted in **5 of 5** test worlds (40 days), cycling between 43 and 216.
+   - Arriving on day 0 they died out in 2–4 of 5 worlds, because they arrived during the plant-eaters' early population dip.
+2. **Armour/speed test:** investigate and keep the test strict.
+   - Root causes found:
+     - Prey were nearly all faster than stalking hunters.
+     - Armour had too little variation and too little effect.
+     - Kills were only about 10 % of deaths, so 36 days was too short.
+   - Fixes: hunters sprint during chases, armour reworked, and the test runs 60 days.
+   - It passed narrowly once: armour 0.229 vs 0.188, 0.230 vs 0.201, 0.223 vs 0.171, a mean gap of 0.040 against the 0.036 needed.
+   - **After a small behavioural optimisation it failed again:** armour +0.029 / −0.012 / +0.011. The armour response is weak and fragile.
+   - **Speed goes the other way:** prey evolve slower under predation (−0.14 / −0.03 / −0.15). Likely cause: fleeing costs energy ∝ speed², so fast animals pay more every time they run.
+   - **Camouflage is robust in every run:** +0.09 / +0.06 / +0.19 in the latest.
+   - Owner chose "measure it properly". 6 seeds × 60 days, with vs without predators:
+
+     | Prey trait | Average difference | Seeds pointing up | Strength (t) |
+     |---|---|---|---|
+     | Camouflage | +0.109 | 6 of 6 | 4.9 |
+     | Armour | +0.013 | 4 of 6 | 0.9 |
+     | Speed | −0.064 | 1 of 6 | −2.35 |
+     | Herding | +0.005 | 3 of 6 | 0.4 |
+
+   - The test now asserts camouflage (strictly, every seed) and reports armour and speed.
+   - **Known issue / departure from spec:** predation does not make prey faster or more armoured in this model. Candidate fix for later: a chase model with hunter stamina, so fast prey outlast hunters.
+
+## Measured at the end of milestone (d)
+- `npm run check`: **all 18 checks pass**. It takes about an hour, mostly the 60-day predation test.
+- Thermal test: hot minus cold preferred temperature = 6.4 / 8.4 / 8.0 °C. Chance alone gives 2.3 / 0.6 / 0.1 °C.
+- Predation test, colour match with vs without predators: 0.63 vs 0.54, 0.56 vs 0.50, 0.65 vs 0.46.
+- Normal worlds (5 seeds, 40 days): the founding meat-eaters (arriving day 8) persisted in all 5, cycling between 43 and 216.
+- **Speed:** about 430–550 ticks/s with about 2,200 creatures, so roughly 21–28× for the simulation alone in this workspace. That's about half of milestone (c), because of neighbour checks for prey, threats, herds and alarm calls. Optimisation is planned for milestone (h).
+
+## Next: milestone (e), procedural creature meshes
+1. Part-based low-poly bodies, one instanced mesh per part: body, head, legs ×4, tail, snout/jaw, fins, spikes, fur tufts, eyes.
+2. Part sizes and placement come from genes:
+
+   | Body feature | Driven by |
+   |---|---|
+   | Body proportions | size, speed |
+   | Legs | speed, swimming |
+   | Fins and tail fluke | swimming |
+   | Spikes | armour/toxins |
+   | Fur tufts | insulation |
+   | Pointed snout and jaw | diet |
+   | Head and eye size | sensory range |
+   | Colour | colour genes |
+
+3. LOD: distant creatures become a single blob. Procedural walk and swim animation.
+4. Related species should look related; check this visually with screenshots of several species.
+5. Keep about 12 draw calls in total, and measure the JavaScript cost per frame.
+
+## Known issues / notes
+- Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
+- The plant "Food" % in the biome table can exceed 100 % in wet years. That's by design: it's measured against a normal year.
+- Tundra holds very little food (as intended), so few creatures may live there until something adapts.
+- With no predators, body size shrinks over time in warm places. Cold places now favour bigger bodies (heat retention), and predation in (d) is the other counter-pressure.
+- The cold north (tundra, boreal) is still rarely colonised: plants grow slowly there and founders prefer 15 °C. Cold-adapted lineages do appear over time.
+- The evolution test takes about 75 s, so `npm run check` now takes several minutes.
+- Colour is neutral until milestone (d), so it only drifts.
+- In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
+
+## Where to resume
+Start milestone (e) at step 1 above. Read `docs/ARCHITECTURE.md` §6.11 (rendering) first. The current simple creature renderer is in `src/render/creatures.ts`. The render buffer layout is in `Simulation.renderBuffer` and `protocol.ts` (RENDER_STRIDE): add the visual genes there.
+
+Key files:
+- `src/sim/traits/traits.ts` (registry)
+- `src/sim/creatures/population.ts` (the per-tick loop)
+- `src/sim/behavior/behavior.ts` (decisions)
+- `src/sim/Simulation.ts`

@@ -1,0 +1,148 @@
+# Low-Poly Evolution Simulator
+
+A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
+
+> **Current stage: milestone (d), full ecology and predation.**
+> - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
+> - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
+> - Carcasses are scavenged and rot into the soil.
+> - Detailed creature bodies arrive in milestone (e).
+>
+> See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
+
+## How to run it
+
+You need [Node.js](https://nodejs.org) version 20 or newer.
+
+Open a terminal **inside the `evolution-sim` folder** and run:
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Your browser should open the game automatically. If it doesn't, open <http://localhost:5173>. To stop the game, press `Ctrl + C` in the terminal.
+
+### Controls
+
+| What | How |
+|---|---|
+| Rotate the view | left-drag |
+| Move around | right-drag, or the arrow keys |
+| Zoom | mouse wheel / trackpad scroll |
+| Pause / play | the ⏸ button or the space bar |
+| Speed | the 1x to 100x buttons. Next to them, the game shows the speed it is really achieving |
+| Inspect the ground | hover the mouse over it |
+| Fly to a biome | the ◎ button in the Biomes table |
+| Map overlays | "Map view": natural, temperature, moisture, plant food |
+| Inspect a creature | click it. **Follow** keeps the camera on it; ✕ or Esc closes the panel |
+| Species | "Species" in the side panel lists every living species (click one to fly there). "Creature colours: By species" paints each species its own colour |
+| Event log | speciation, extinction and spread into new biomes; click an entry to fly there |
+| New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
+
+## Other commands
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Runs **every** check (type check, all tests, benchmark, browser visual check) and prints a plain-English pass/fail summary. **Takes about an hour**: the predation evolution test runs six 60-day simulations |
+| `npm test` | Just the automated tests |
+| `npm run bench` | Just the speed benchmark |
+| `npm run visual` | Just the browser check (needs Playwright; screenshots go to `e2e/screenshots/`) |
+| `npm run build` | Builds a static version of the game into `dist/` |
+
+## How it is built
+
+```
+src/sim/       the simulation: pure TypeScript, no graphics. It runs in a background thread
+               in the browser, and directly in Node for tests
+  core/        seeded random numbers, the fixed timestep and calendar, the energy ledger, state hashing
+  world/       terrain generation, biome table and classifier, climate (drift, seasons, day/night)
+  ecology/     plants (and later corpses and soil)
+  traits/      THE TRAIT REGISTRY: every trait's genes, range, cost and trade-off
+  genetics/    diploid genome, gametes with crossover, mutation, genetic distance
+  creatures/   creature storage (one typed array per field), body rules, the population loop
+  behavior/    needs and the gene-weighted utility AI (what to do next), movement
+  spatial/     the spatial hash for "who is near me?" without checking every pair
+  species/     species detection by clustering, naming, family tree, event log
+  stats/       history sampling for charts
+  Simulation.ts  the one entry point
+  protocol.ts    the messages exchanged with the browser page
+src/worker/    runs the Simulation at the chosen speed and sends snapshots to the page
+src/render/    Three.js: low-poly terrain, water, plant props, lighting and day/night, camera
+src/ui/        panels, buttons, hover info
+tests/         Vitest tests (unit, determinism, energy, and later evolution)
+bench/  e2e/  scripts/check.ts
+```
+
+### How each system works (so far)
+
+- **Randomness.** Everything random comes from one seeded generator (sfc32). Each subsystem gets its own stream split from the seed, so the same seed always replays the same history. `Math.random()` and the clock are banned inside `src/sim`, and a test enforces this.
+- **Time.** The simulation advances in fixed ticks of 0.05 sim-seconds, 20 per second at 1x. A day is 60 sim-seconds and a year is 8 days. The renderer runs at its own frame rate.
+- **Terrain.** A continent with an ocean ring around it, built from layered noise. Ridged noise makes mountain chains. Water not connected to the sea becomes fresh lakes.
+- **Climate.**
+  - **Temperature** goes from the cold north to the hot south, and falls with altitude.
+  - **Moisture** comes from noise. It's higher near coasts and lakes, and there's a dry belt south of the middle of the map.
+  - **Drift:** a slow random walk that keeps tending back to normal moves the global temperature and rainfall.
+  - **Seasons** are stronger in the north. Day and night add a ±3 °C daily swing.
+- **Biomes.** Every 200 ticks, each cell is classified from its long-term temperature, moisture and elevation, using a Whittaker-style chart. When the climate drifts, biome borders really move.
+- **Plants.** Each cell holds edible plant energy that regrows logistically towards a capacity. The capacity depends on the biome, on rainfall compared with normal, and on the season. Cold slows growth, and plants die back in winter.
+- **Creatures.**
+  - **Genome.** Every creature has two copies (alleles) of about 30 genes on 4 chromosomes. Each trait is calculated from several genes (polygenic), and some genes feed several traits (pleiotropic).
+  - **Breeding.** Each parent passes on one shuffled copy per chromosome, with crossovers. Each allele can then mutate. How likely that is depends on the parent's own mutation-rate gene.
+  - **Body.** Creatures burn energy every second. The cost depends on their body size, metabolism, senses, lifespan and swimming, plus movement. They refill by grazing (plants), drink at lakes and wetlands, grow up, breed, and die of hunger, thirst, old age or drowning.
+  - **Decisions.** Every quarter-second each creature scores its options: graze, drink, look for a mate, explore, rest. Each score is *drive (a gene) × need × possibility*, and the best option wins. The inspector shows the scores.
+- **Temperature.**
+  - A creature feels the air temperature plus its own warmth. Warmth comes from insulation, from body size (big bodies hold heat), from metabolism, and from dark colour soaking up sunshine.
+  - Outside its comfortable range (preferred temperature ± tolerance), every degree costs energy, and severe stress costs health.
+  - Creatures can move somewhere more comfortable, driven by their own comfort gene.
+  - Nothing says which temperature is "right": cold and hot regions evolve apart because the better-suited breed more. A test checks this every time.
+- **Food chain.**
+  - Diet runs from plant-eater to meat-eater. Each end digests its own food well and the other badly.
+  - Dead animals become carcasses that can be eaten, then rot and enrich the soil.
+- **Hunting.**
+  - Hunters spot prey from a distance that shrinks with the prey's camouflage (colour vs the local plants and ground) and with vegetation cover. They pick the most conspicuous animal.
+  - Hunters sprint during a chase; prey that are faster get away.
+  - Most attacks fail. Herds spread the risk, armour and toxins resist and hurt the attacker, and crowded hunters get in each other's way.
+  - Prey flee from hunting predators, and alarm spreads through a herd.
+- **Species.**
+  - Every 15 sim-seconds, each species' genomes are split into two groups (2-means clustering).
+  - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.
+  - Parents that are genetically far apart have fewer viable young, and none beyond a threshold.
+  - Names are Latin-style and describe what changed (e.g. *frigidus* for a cold-loving split). Species never merge back, so the record is a family tree.
+- **Energy ledger.**
+  - Energy can only enter through sunlight, which is booked as plants grow. Every loss is booked too.
+  - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.
+
+## How to add a biome
+
+1. Add an entry to `BIOMES` in `src/sim/world/biomes.ts`. It needs a name, plant capacity, regrowth rate, movement cost, colour, camouflage palette and a one-line description. Keep `id` equal to its position in the list.
+2. If the climate should produce it on its own, add a rule to `classifyLand` (or `classifyCell` for water) in the same file.
+3. Optional: give it a plant prop style in `BIOME_PROPS` in `src/render/plants.ts`.
+
+The legend, biome table, hover info, overlays, plant growth and tests all read the table automatically.
+
+## How to add a trait
+
+1. Add one entry to `TRAITS` in `src/sim/traits/traits.ts`:
+
+```ts
+{
+  key: 'horns', label: 'Horn size', unit: 'cm', category: 'body', digits: 1,
+  genes: [{ gene: 'horn1', weight: 1 }, { gene: 'horn2', weight: 1 }, { gene: 'growth', weight: 0.3 }],
+  min: 0, max: 30, founder: 2,
+  upkeep: (v, c) => 0.002 * v * c.mass,   // energy cost per second
+  tradeoff: 'Bigger horns win fights but are heavy to carry.',
+},
+```
+
+New gene names (`horn1`, `horn2`) are added to the genome automatically. Listing an existing gene (`growth`) makes that gene pleiotropic. Everything below then picks the trait up automatically:
+- inheritance and mutation
+- the energy cost (and the inspector's energy budget)
+- the inspector's trait list
+- population averages
+- genetic distance
+
+2. If the trait should *do* something, read it where it matters, for example `s.trait(slot, T.horns)` in the combat code. A trait with a cost but no effect is simply selected away, and the population averages will show that.
