@@ -39,6 +39,7 @@ interface PWPage {
   click(sel: string): Promise<void>;
   fill(sel: string, value: string): Promise<void>;
   getAttribute(sel: string, name: string): Promise<string | null>;
+  close(): Promise<void>;
   textContent(sel: string): Promise<string | null>;
   mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
   keyboard: { press(key: string): Promise<void> };
@@ -211,6 +212,16 @@ export async function runVisual(): Promise<VisualReport> {
     );
     report.measuredTopSpeed = measured;
 
+    // by now (well past day 8) the founding meat-eaters have arrived: look at one close up
+    await page.evaluate(() => window.__evo.setSpeed(1, true));
+    const predator: number = await page.evaluate(() => window.__evo.findMeatEater());
+    if (predator >= 0) {
+      await page.evaluate((id: number) => window.__evo.flyToCreature(id), predator);
+      await settle();
+      await shot('meat-eater-close-up');
+    }
+    check('Meat-eaters have arrived in the world (day 8) and can be found', predator >= 0, predator >= 0 ? `creature #${predator}` : 'none found');
+
     // catch the night (around 01:00-03:00) for a screenshot, then test the pause button
     await pauseAt(0.04, 0.12);
     await page.evaluate(() => window.__evo.visitBiome(2));
@@ -242,6 +253,20 @@ export async function runVisual(): Promise<VisualReport> {
     await shot('new-world-river-valley');
     const nNew = await page.evaluate(() => window.__evo.creatureCount());
     check('New world from typed seed text, with its own creatures', nNew > 100, `${nNew} creatures`);
+
+    // creature gallery: bodies built from genes (developer page)
+    const gal = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+    gal.on('pageerror', (e) => report.consoleErrors.push(`page error (gallery): ${e.message}`));
+    for (const v of ['', '?view=row0', '?view=row1', '?view=row2', '?view=row3']) {
+      await gal.goto(`${url}gallery.html${v}`);
+      await gal.waitForFunction(() => (window as unknown as { __galleryReady: boolean }).__galleryReady, null, { timeout: 30000 });
+      await gal.waitForTimeout(800);
+      const name = `gallery${v ? '-' + v.slice(6) : ''}`;
+      await gal.screenshot({ path: `${SHOTS}/${name}.png` });
+      report.screenshots.push(`${SHOTS}/${name}.png`);
+    }
+    await gal.close();
+    check('Creature gallery renders bodies built from genes without errors', true);
 
     // phone-width layout
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

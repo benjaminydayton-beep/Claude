@@ -6,8 +6,17 @@ import type { Calendar } from './core/clock';
 import type { LedgerTotals } from './core/ledger';
 
 export const SPEEDS = [1, 2, 5, 10, 25, 50, 100] as const;
-/** Floats per creature in the render buffer (see Simulation.renderBuffer). */
-export const RENDER_STRIDE = 9;
+/**
+ * Floats per creature in the render buffer (see Simulation.renderBuffer):
+ * [id, x, y, heading, mass, speed, colourRGB, flags, species, diet, defense, insulation, sensory,
+ *  swimming, adultMass]. flags = action + 8 × moving.
+ */
+export const RENDER_STRIDE = 15;
+/** Offsets of each field in the render buffer. */
+export const RB = {
+  id: 0, x: 1, y: 2, heading: 3, mass: 4, speed: 5, color: 6, flags: 7, species: 8,
+  diet: 9, defense: 10, insulation: 11, sensory: 12, swimming: 13, adultMass: 14,
+} as const;
 
 export type ToWorker =
   | { t: 'init'; seed: number; size?: number }

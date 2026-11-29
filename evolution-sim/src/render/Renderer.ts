@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TerrainMesh, WATER_LEVEL } from './terrain';
 import { WaterMesh } from './water';
 import { PlantProps } from './plants';
-import { CreatureLayer } from './creatures';
+import { CreatureBodies } from './bodies';
 import { CorpseLayer } from './corpses';
 import type { OverlayMode, CellFields } from './colors';
 import type { WorldMessage } from '../sim/protocol';
@@ -21,7 +21,7 @@ export class Renderer {
   terrain: TerrainMesh | null = null;
   private water: WaterMesh | null = null;
   private plants: PlantProps | null = null;
-  readonly creatures = new CreatureLayer();
+  readonly creatures = new CreatureBodies();
   readonly corpses = new CorpseLayer();
   /** When set, the camera keeps the selected creature in view. */
   follow = false;
@@ -212,7 +212,7 @@ export class Renderer {
       this.camera.position.lerpVectors(f.camFrom, f.camTo, k);
       if (f.t >= 1) this.flight = null;
     }
-    this.creatures.frame(time);
+    this.creatures.frame(time, this.camera);
     if (this.follow && !this.flight && this.creatures.selectedId >= 0) {
       const p = this.creatures.positionOf(this.creatures.selectedId);
       if (p) {

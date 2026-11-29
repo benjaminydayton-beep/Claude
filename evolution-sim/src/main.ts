@@ -4,7 +4,7 @@ import { Hud, type HoverInfo } from './ui/hud';
 import { Inspector } from './ui/inspector';
 import { SpeciesPanel } from './ui/species';
 import { seedFromText } from './sim/core/rng';
-import { RENDER_STRIDE, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
+import { RENDER_STRIDE, RB, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
 import type { OverlayMode } from './render/colors';
 
 /** Test/debug hook used by the automated browser check (e2e/visual.ts). */
@@ -28,6 +28,8 @@ interface EvoDebug {
   selectCreature(id: number): void;
   flyToCreature(id: number): boolean;
   inspectorText(): string;
+  /** Id of a drawn meat-eater (diet > 0.5), or -1. */
+  findMeatEater(): number;
 }
 declare global {
   interface Window {
@@ -71,7 +73,7 @@ const debug: EvoDebug = {
     const cx = window.innerWidth / 2;
     const cy = window.innerHeight / 2;
     for (let i = 0; i < lastFrame.creatureCount; i++) {
-      const id = lastFrame.creatures[i * RENDER_STRIDE];
+      const id = lastFrame.creatures[i * RENDER_STRIDE + RB.id];
       const p = renderer.creatureScreenPos(id);
       if (!p) continue;
       const d = (p.x - cx) ** 2 + (p.y - cy) ** 2;
@@ -85,6 +87,13 @@ const debug: EvoDebug = {
   selectCreature: (id) => select(id),
   flyToCreature: (id) => renderer.flyToCreature(id),
   inspectorText: () => document.getElementById('inspector')?.textContent ?? '',
+  findMeatEater: () => {
+    if (!lastFrame) return -1;
+    for (let i = 0; i < lastFrame.creatureCount; i++) {
+      if (lastFrame.creatures[i * RENDER_STRIDE + RB.diet] > 0.5) return lastFrame.creatures[i * RENDER_STRIDE + RB.id];
+    }
+    return -1;
+  },
 };
 window.__evo = debug;
 window.addEventListener('error', (e) => debug.errors.push(String(e.message)));

@@ -17,7 +17,7 @@ import { StatsHistory, SAMPLE_INTERVAL } from './stats/stats';
 import { SpeciesTracker, CHECK_INTERVAL } from './species/species';
 import { feltTemperature, thermalStress } from './creatures/physiology';
 import { sunFactor, hiddenness } from './behavior/behavior';
-import { RENDER_STRIDE, type CreatureReport, type SpeciesSummary, type LogEntrySummary } from './protocol';
+import { RENDER_STRIDE, RB, type CreatureReport, type SpeciesSummary, type LogEntrySummary } from './protocol';
 export { RENDER_STRIDE };
 
 export interface SimConfig {
@@ -210,8 +210,7 @@ export class Simulation {
   }
 
   /**
-   * Fill the render buffer: per creature [id, x, y, heading, mass, speedTrait, colourRGB, flags, species].
-   * flags = action + 8 × (moving ? 1 : 0) + 16 × swimming (0..15 scaled).
+   * Fill the render buffer (layout: RENDER_STRIDE and RB in protocol.ts).
    * Returns the number of creatures written.
    */
   renderBuffer(out: Float32Array): number {
@@ -220,15 +219,22 @@ export class Simulation {
     for (let i = 0; i < s.end && (n + 1) * RENDER_STRIDE <= out.length; i++) {
       if (!s.alive[i]) continue;
       const o = n * RENDER_STRIDE;
-      out[o] = s.id[i];
-      out[o + 1] = s.x[i];
-      out[o + 2] = s.y[i];
-      out[o + 3] = s.heading[i];
-      out[o + 4] = currentMass(s, i);
-      out[o + 5] = s.trait(i, T.speed);
-      out[o + 6] = hslToPacked(s.trait(i, T.hue), s.trait(i, T.saturation), s.trait(i, T.lightness));
-      out[o + 7] = s.action[i] + (s.moving[i] > 0.05 ? 8 : 0) + 16 * Math.round(s.trait(i, T.swimming) * 15);
-      out[o + 8] = s.species[i];
+      const tb = i * TRAIT_COUNT;
+      out[o + RB.id] = s.id[i];
+      out[o + RB.x] = s.x[i];
+      out[o + RB.y] = s.y[i];
+      out[o + RB.heading] = s.heading[i];
+      out[o + RB.mass] = currentMass(s, i);
+      out[o + RB.speed] = s.traits[tb + T.speed];
+      out[o + RB.color] = hslToPacked(s.traits[tb + T.hue], s.traits[tb + T.saturation], s.traits[tb + T.lightness]);
+      out[o + RB.flags] = s.action[i] + (s.moving[i] > 0.05 ? 8 : 0);
+      out[o + RB.species] = s.species[i];
+      out[o + RB.diet] = s.traits[tb + T.diet];
+      out[o + RB.defense] = s.traits[tb + T.defense];
+      out[o + RB.insulation] = s.traits[tb + T.insulation];
+      out[o + RB.sensory] = s.traits[tb + T.sensory];
+      out[o + RB.swimming] = s.traits[tb + T.swimming];
+      out[o + RB.adultMass] = s.traits[tb + T.size];
       n++;
     }
     return n;
