@@ -1,7 +1,11 @@
 # Progress
 
 ## Current state
-**Milestone (d), full ecology and predation: verification in progress** (2026-11-29). Both owner decisions are applied (see below). The final `npm run check` decides sign-off.
+**Milestone (d), full ecology and predation: BUILT; one evolution test failing, owner decision pending** (2026-11-29).
+`npm run check`: 17 pass, 1 fails.
+- The failure is **predation → armour or speed**.
+- Camouflage, thermal, energy, determinism and the browser checks (28 of 28) all pass.
+- The game runs normally.
 
 ## Rollback points
 These cloud sessions can push the branch but not git tags. Each milestone's commit is listed here instead. The tags exist only in the session that made them.
@@ -200,9 +204,11 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
      - Armour had too little variation and too little effect.
      - Kills were only about 10 % of deaths, so 36 days was too short.
    - Fixes: hunters sprint during chases, armour reworked, and the test runs 60 days.
-   - **Now passes.** Armour with vs without predators: 0.229 vs 0.188, 0.230 vs 0.201, 0.223 vs 0.171 (all three seeds up; mean gap 0.040 vs the 0.036 needed).
-   - **Speed still does not respond reliably,** so the test passes on armour, which the spec allows ("speed or defense").
-   - Camouflage: 0.64 vs 0.52, 0.55 vs 0.48, 0.62 vs 0.44.
+   - It passed narrowly once: armour 0.229 vs 0.188, 0.230 vs 0.201, 0.223 vs 0.171, a mean gap of 0.040 against the 0.036 needed.
+   - **After a small behavioural optimisation it failed again:** armour +0.029 / −0.012 / +0.011. The armour response is weak and fragile.
+   - **Speed goes the other way:** prey evolve slower under predation (−0.14 / −0.03 / −0.15). Likely cause: fleeing costs energy ∝ speed², so fast animals pay more every time they run.
+   - **Camouflage is robust in every run:** +0.09 / +0.06 / +0.19 in the latest.
+   - Decision: I will not tune parameters until the armour test passes (that would fake the result). The owner is asked how to proceed.
 
 ## Next: milestone (d), remaining work (after the owner's decisions)
 1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
