@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (e), procedural creature bodies: verification in progress** (2026-11-29).
+**Milestone (e), procedural creature bodies: DONE** (2026-11-29). `npm run check`: all 18 checks pass. The browser check is 30 of 30. Creature bodies cost 1.7 ms of JavaScript per frame for about 1,000 creatures, in 11 draw calls.
 
 **Milestone (d), full ecology and predation: DONE, with one documented departure from the spec** (2026-11-29).
 - The predation evolution test asserts the **camouflage** response, which is robust.
@@ -16,6 +16,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | b: creatures, genetics, reproduction | `5201d4e` | `git checkout 5201d4e` |
 | c: selection and species | `d66999f` | `git checkout d66999f` |
 | d: full ecology and predation | `420fba1` | `git checkout 420fba1` |
+| e: creature bodies | `e8773bf` | `git checkout e8773bf` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
