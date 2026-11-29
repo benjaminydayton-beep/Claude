@@ -2,13 +2,14 @@
 
 A browser game where species evolve on their own across a low-poly world of biomes. Nothing about how creatures adapt is scripted. Every adaptation has to come from mutation, inheritance and selection.
 
-> **Current stage: milestone (f), analysis: family tree, graphs, histograms.**
+> **Current stage: milestone (g), player tools, world events and undo.**
 > - Worlds start with plant-eaters and a small group of simple meat-eaters (owner's decision: carnivory did not evolve from plant-eaters alone).
 > - Every trait evolves freely from there: diet, aggression, armour/toxins, herding, fear, colour (camouflage), temperature, size, speed and more.
 > - Carcasses are scavenged and rot into the soil.
 > - Creatures' bodies are built from their genes: leg length, body shape, fins, spikes, fur, snout and teeth, head size, colour.
 > - The Analysis drawer shows the species family tree, population history, trait distributions and an event log.
-> - Player tools and world events arrive in milestone (g).
+> - Player tools reshape the world: land, water, biomes, climate, world events (ice age, meteor, plague…), adding or removing life and food. **Undo** rewinds the world exactly to before your last action (up to 5).
+> - Saving and loading, bookmarks and a tutorial arrive in milestone (h).
 >
 > See `docs/PROGRESS.md` for status and `docs/ARCHITECTURE.md` for the full design.
 
@@ -45,6 +46,9 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Event log | speciation, extinction and spread into new biomes; click an entry to fly there |
 | Analysis | the **📊 Analysis** button (or the **A** key): family tree, populations over time, trait histograms, filtered events. Click any species for its details |
 | More map views | **Crowding** (how many animals are in each spot) and **Species ranges** (who lives where) |
+| Tools | the tool bar at the bottom. Pick a group (**Land**, **Biomes**, **Life**, **Events**, **Climate**), then a tool, then click or drag on the map. A ring shows where the tool will act. While a tool is picked, the left button uses the tool: right-drag still moves the camera, and **Esc** (or **🖐 Look**) puts the tool down |
+| Undo | **↶ Undo** (or **Ctrl+Z**). It puts the whole world back exactly as it was just before your action, so the time since then is rewound too (the button says how much). The last 5 actions can be undone; one brush drag counts as one action |
+| Pin a species | open its details (Analysis → click a species) and press **📌 Pin**: every other species is dimmed on the map and in the charts |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
 ## Other commands
@@ -126,8 +130,15 @@ bench/  e2e/  scripts/check.ts
   - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.
   - Parents that are genetically far apart have fewer viable young, and none beyond a threshold.
   - Names are Latin-style and describe what changed (e.g. *frigidus* for a cold-loving split). Species never merge back, so the record is a family tree.
+- **Player tools.** Every tool is a command applied between two ticks. The same seed plus the same commands at the same ticks always gives the same world; a test replays a command log to check this.
+  - **Land:** raise, lower, flatten, mountain wall, add water (a lake, or sea if it touches the ocean), drain water (new land, such as a land bridge). Higher ground is colder, by the same altitude rule the world was built with. Lakes, drinking water and biomes are worked out again straight away.
+  - **Biomes:** painting gives the ground the long-term temperature and moisture of the middle of that biome's range, so it really becomes that biome and creatures feel the new climate.
+  - **Life:** add a group of simple plant-eaters (a new species), copy members of a species somewhere else (an invasive species: exact genetic copies), cull an area (bodies are left as carcasses), add or clear plant food.
+  - **Climate:** global temperature and rainfall sliders and the year length (season speed), on top of the natural drift.
+  - **World events** change only the environment, never genes: ice age (−12 °C over 2 days, 6 days cold, 4 to recover), warming (the reverse), drought (half the moisture, 4 days), food boom (+80 % plant capacity, 3 days), meteor (crater, deaths near it, then 2 days of dust winter: −4 °C and slower plant growth) and plague (spreads by contact, fastest in crowds; drains health; survivors are immune for 4 days; it does not target any trait).
+  - **Undo** keeps an exact in-memory copy of the whole world before each action.
 - **Energy ledger.**
-  - Energy can only enter through sunlight, which is booked as plants grow. Every loss is booked too.
+  - Energy can only enter through sunlight, which is booked as plants grow, or through your tools (adding creatures or food), which is booked separately. Every loss is booked too, including food you clear or a meteor burns.
   - The game checks that *current energy = start + sunlight − losses*. The result is shown live in the side panel, and the tests check it.
 
 ## How to add a biome

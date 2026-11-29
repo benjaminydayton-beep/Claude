@@ -34,3 +34,20 @@ export function calendar(tick: number, yearDays: number): Calendar {
     yearPhase,
   };
 }
+
+/**
+ * Calendar from a continuous count of years (see Climate.yearsAt), so the player can change the
+ * season speed without the date or the season jumping. Gives the same result as calendar() while
+ * the year length has never changed.
+ */
+export function calendarFromYears(tick: number, years: number, yearDays: number): Calendar {
+  const t = tick + DAY_TICKS * 0.25;
+  const yearPhase = years - Math.floor(years);
+  return {
+    year: Math.floor(years) + 1,
+    dayOfYear: Math.min(yearDays, Math.floor(yearPhase * yearDays + 1e-9) + 1),
+    season: SEASONS[Math.min(3, Math.floor(yearPhase * 4))],
+    timeOfDay: (t % DAY_TICKS) / DAY_TICKS,
+    yearPhase,
+  };
+}

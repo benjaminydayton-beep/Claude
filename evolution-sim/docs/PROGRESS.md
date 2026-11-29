@@ -1,6 +1,8 @@
 # Progress
 
 ## Current state
+**Milestone (g), player tools, world events and undo: verification in progress** (2026-11-29).
+
 **Milestone (f), UI, graphs and phylogeny: DONE** (2026-11-29). Full `npm run check`: all 19 checks passed. The browser check passed 34 of 34. Speed: 545 ticks/s at about 2,200 creatures (27x).
 
 **Milestone (e), procedural creature bodies: DONE** (2026-11-29). `npm run check`: all 18 checks pass. The browser check is 30 of 30. Creature bodies cost 1.7 ms of JavaScript per frame for about 1,000 creatures, in 11 draw calls.
@@ -259,19 +261,31 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - unit: tree layout, population lookup, histogram counts
   - browser checks: species details, all tabs, choosing a trait, crowding and range map views
 
-## Next: milestone (g), player tools and events
-1. A tool palette with brushes, plus an undo button. Undo rewinds to a snapshot taken just before the action, shows how far back it goes, and keeps the last 5 actions.
-2. **Terraform:** raise and lower terrain, add and remove water, raise land bridges and barriers. Rebuild water distances, biomes and the terrain mesh.
-3. **Paint biome** (sets local climate offsets to the biome's centre values).
-4. **Climate:** global temperature and rainfall sliders, and a season-speed setting.
-5. **Events:** ice age, warming, meteor (crater, deaths, dust winter), drought, plague (spreads with crowding), food boom.
-6. **Life tools:**
-   - spawn a base-template group
-   - drop in an invasive species copied from elsewhere
-   - cull an area
-   - add or remove food
-7. **Observation:** follow (exists), pin a species (highlight it on the map and in charts), bookmarks on the timeline.
-8. **Tests:** determinism with commands; every tool once in the browser, with undo; energy booking of player actions.
+## Milestone (g): what was built
+- **Tool bar** at the bottom of the screen, with five groups. A ring on the ground shows where a tool will act. While a tool is picked, the left button uses it; right-drag still moves the camera; Esc puts it down.
+  - **Land:** raise, lower, flatten, mountain wall, add water, drain water. Base temperature follows the new height (same altitude rule as world generation). Lakes vs ocean, drinking-water distances, biomes and plant capacity are rebuilt at once; the terrain mesh and plant props are rebuilt on screen.
+  - **Biomes:** paint any of the 7 land biomes. It sets the cells' long-term temperature and moisture offsets to the middle of that biome's range. Wetland also lowers the land (wetland only forms low down). Mountains and water are left alone.
+  - **Life:** add plant-eaters (base template, new species), invasive species (exact genome copies of chosen-species members), cull (bodies become carcasses), add food (fill to capacity), remove food.
+  - **Events:** ice age, warming, drought and food boom (whole world, timed, smooth ramps; several can overlap), meteor (click: crater, deaths within 30 m, dust winter) and plague (click, or "most crowded place").
+  - **Climate:** global temperature (±15 °C), rainfall (±30 %), year length 4–16 days. Changing the year length keeps the season and the date continuous.
+- **Undo** (owner's choice A): before each action, the session keeps an exact in-memory copy of the whole world (`src/sim/core/snapshot.ts`, about 5 ms to copy). Undo restores it, rewinding the time since. The button shows what and how far ("Undo meteor (rewinds 42 s)"). The last 5 actions are kept, and one brush drag is one action. Ctrl+Z works too.
+- **Command log:** every command is recorded with its tick (`src/sim/Session.ts`). Replaying the log from the seed rebuilds the identical world (tested).
+- **Plague:** a new per-creature state (ill / immune). Infection is by contact within 1.6 m, so it spreads fastest in crowds. It drains health for 25–45 s and blocks healing; survivors are immune for 4 days. New causes of death are counted: plague, meteor, removed by you. Sick animals are tinted yellow-green and the inspector says so.
+- **Pin a species** (📌 in its details): every other species is dimmed on the map and in the family tree and population chart.
+- **Event log:** your actions are listed too ("Your actions" filter in the Analysis drawer).
+- **Bug fixed from milestone (f):** the Analysis drawer could not be closed. Its ✕ button marked it hidden, but a style rule kept it on screen. Every panel now hides properly, and the browser check now verifies that closing works.
+- **Tests:**
+  - 17 new automated tests: every tool and event, an exact undo, the 5-step undo limit, one-stroke-one-undo, energy booking for all tools, and the same commands giving the same world (also by replaying the log).
+  - Browser check: a real click with Raise, then Undo (the ground returns exactly), a drag with Paint, every other tool once, events listed as running, a meteor clicked on the map, pinning, and the drawer really closing.
+
+## Moved to milestone (h)
+- **Bookmarks** on the timeline. The spec has them store a compressed snapshot you can return to; that needs the save-file format built in (h), so they belong there.
+
+## Next: milestone (h), save/load, bookmarks, tutorial, performance
+1. Save and load: a compact binary save file (the world, every creature, species history, the command log), checked by "save → load → same hash".
+2. Bookmarks: a marker on the timeline and charts that stores a compressed snapshot; keep the last 10; return to any.
+3. Tutorial: a short guided first run in plain English.
+4. Performance pass at 2,000 and 5,000 creatures.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
@@ -284,10 +298,10 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (g) at step 1 above. Read `docs/ARCHITECTURE.md` §6.10 (player tools, undo) first. Command types are sketched in §5. They still need adding to `protocol.ts` and the worker.
+Start milestone (h) at step 1 above. Read `docs/ARCHITECTURE.md` §6.13 (persistence) first.
 
 Where things are:
-- Undo needs full simulation snapshots: serialisation is planned for milestone (h), but undo needs it first, so build `Simulation.serialize/deserialize` here.
+- Undo uses in-memory copies (`deepClone`); a save file still needs real serialisation to bytes. Hint: the same object-graph walk as `deepClone`, with a registry of class names.
 - UI panels: `src/ui/`.
 
 Key files:

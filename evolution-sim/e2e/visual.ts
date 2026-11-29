@@ -44,7 +44,7 @@ interface PWPage {
   close(): Promise<void>;
   selectOption(sel: string, value: string): Promise<unknown>;
   textContent(sel: string): Promise<string | null>;
-  mouse: { move(x: number, y: number): Promise<void>; click(x: number, y: number): Promise<void> };
+  mouse: { move(x: number, y: number, o?: { steps: number }): Promise<void>; click(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   keyboard: { press(key: string): Promise<void> };
 }
 interface PWBrowser {
@@ -300,6 +300,12 @@ export async function runVisual(): Promise<VisualReport> {
     const events = (await page.textContent('#analysis-html')) ?? '';
     check('Analysis drawer: family tree, populations, traits and events tabs all render', events.length > 0);
     await page.click('#analysis-close');
+    await page.waitForTimeout(300);
+    const drawerShown: boolean = await page.evaluate(() => {
+      const el = document.getElementById('analysis');
+      return !!el && getComputedStyle(el).display !== 'none';
+    });
+    check('Closing the Analysis drawer really hides it', !drawerShown);
     for (const mode of ['density', 'species']) {
       await page.click(`#overlays .btn[data-mode="${mode}"]`);
       await page.waitForTimeout(800);
@@ -307,6 +313,107 @@ export async function runVisual(): Promise<VisualReport> {
     }
     await page.click('#overlays .btn[data-mode="natural"]');
     check('Crowding and species-range map views switch on', true);
+
+    // ---- player tools (milestone g) ----
+    await page.evaluate(() => window.__evo.setSpeed(1, false));
+    await page.evaluate(() => window.__evo.visitBiome(3));
+    await page.waitForTimeout(2500);
+    const lastResult = (): Promise<{ ok: boolean; message: string } | null> => page.evaluate(() => window.__evo.lastResult);
+    const waitResult = async (): Promise<{ ok: boolean; message: string } | null> => {
+      await page.waitForTimeout(1200);
+      return lastResult();
+    };
+    // a real mouse click with the Raise tool, then Undo
+    await page.click('[data-group="land"]');
+    await page.click('[data-tool="raise"]');
+    const centre = await page.evaluate(() => window.__evo.centrePoint());
+    if (!centre) throw new Error('no ground at the screen centre');
+    const elev = (): Promise<number> => page.evaluate((q: { x: number; z: number }) => window.__evo.elevationAt(q.x, q.z), centre);
+    const e0 = await elev();
+    await page.mouse.move(700, 430);
+    await page.mouse.click(700, 430);
+    await page.waitForTimeout(1500);
+    const e1 = await elev();
+    await shot('tools-raise');
+    const undoText: string = await page.evaluate(() => window.__evo.undoLabel());
+    check('Raise tool: clicking the map raises the ground there', e1 > e0 + 0.03, `height ${e0.toFixed(3)} → ${e1.toFixed(3)}`);
+    check('The undo button says what it will undo and how far it rewinds', /Undo raise land \(rewinds \d+/.test(undoText), undoText);
+    await page.click('#undo');
+    await page.waitForTimeout(1500);
+    const e2 = await elev();
+    check('Undo puts the ground back exactly', e2 === e0, `height after undo ${e2.toFixed(3)}`);
+    // a brush drag is one undo step
+    await page.click('[data-group="biome"]');
+    await page.click('[data-biome="4"]');
+    await page.mouse.move(620, 400);
+    await page.mouse.down();
+    await page.mouse.move(680, 420, { steps: 6 });
+    await page.mouse.move(740, 440, { steps: 6 });
+    await page.mouse.up();
+    const painted = await waitResult();
+    await shot('tools-paint-desert');
+    check('Painting a biome by dragging on the map works', !!painted?.ok && painted.message.includes('desert'), painted?.message ?? '');
+    // every other tool once, through the same commands the buttons send
+    const { x, z } = centre;
+    const tries: [string, unknown][] = [
+      ['Lower land', { kind: 'terraform', mode: 'lower', x, y: z, radius: 10 }],
+      ['Flatten', { kind: 'terraform', mode: 'flatten', x, y: z, radius: 10 }],
+      ['Mountain wall', { kind: 'terraform', mode: 'wall', x: x + 30, y: z, radius: 8 }],
+      ['Add water', { kind: 'water', mode: 'add', x: x - 30, y: z, radius: 8 }],
+      ['Drain water', { kind: 'water', mode: 'remove', x: x - 30, y: z, radius: 8 }],
+      ['Add plant-eaters', { kind: 'spawn', x, y: z + 20, count: 15 }],
+      ['Cull', { kind: 'cull', x, y: z + 20, radius: 6 }],
+      ['Add food', { kind: 'food', mode: 'add', x, y: z, radius: 12 }],
+      ['Remove food', { kind: 'food', mode: 'remove', x, y: z - 20, radius: 8 }],
+      ['Climate sliders', { kind: 'climate', globalTemp: -3, globalRain: 0.1, yearDays: 6 }],
+      ['Ice age', { kind: 'event', event: 'iceAge' }],
+      ['Warming', { kind: 'event', event: 'warming' }],
+      ['Drought', { kind: 'event', event: 'drought' }],
+      ['Food boom', { kind: 'event', event: 'foodBoom' }],
+      ['Plague (most crowded place)', { kind: 'event', event: 'plague' }],
+    ];
+    const failed: string[] = [];
+    for (const [name, cmd] of tries) {
+      await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), cmd);
+      const r = await waitResult();
+      if (!r?.ok) failed.push(`${name}: ${r?.message ?? 'no answer'}`);
+    }
+    const sp: number = await page.evaluate(() => {
+      const row = document.querySelector<HTMLElement>('#species-list [data-sid]');
+      return row ? Number(row.dataset.sid) : 0;
+    });
+    await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'invasive', fromSpecies: sp, x: x + 15, y: z - 15, count: 10 });
+    const inv = await waitResult();
+    if (!inv?.ok) failed.push(`Invasive species: ${inv?.message ?? 'no answer'}`);
+    check('Every other tool works once (land, water, life, food, climate, all world events)', failed.length === 0, failed.join(' | ') || `${tries.length + 1} tools`);
+    await page.evaluate(() => window.__evo.setSpeed(10, false));
+    await page.waitForTimeout(3000);
+    const running: string[] = await page.evaluate(() => window.__evo.activeEvents());
+    check('Started world events are listed as running', ['iceAge', 'warming', 'drought', 'foodBoom'].every((k) => running.includes(k)), running.join(', '));
+    await page.click('[data-group="events"]');
+    await page.waitForTimeout(800);
+    await shot('tools-events');
+    // the meteor, clicked on the map
+    await page.click('[data-tool="meteor"]');
+    await page.evaluate(() => window.__evo.setSpeed(1, false));
+    await page.mouse.move(700, 430);
+    await page.mouse.click(700, 430);
+    const met = await waitResult();
+    check('Meteor: clicking the map makes a crater and kills creatures there', !!met?.ok && /meteor struck/.test(met.message), met?.message ?? '');
+    await page.waitForTimeout(1500);
+    await shot('tools-meteor');
+    const undoMeteor: string = await page.evaluate(() => window.__evo.undoLabel());
+    check('After 5+ actions the undo button offers the latest one', undoMeteor.includes('Undo meteor'), undoMeteor);
+    await page.click('[data-group="climate"]');
+    await page.waitForTimeout(800);
+    await shot('tools-climate');
+    // pin a species: it stays bright, the rest are dimmed
+    await page.evaluate((id: number) => window.__evo.pinSpecies(id), sp);
+    const pinned: number = await page.evaluate(() => window.__evo.pinnedSpecies());
+    check('Pinning a species highlights it', pinned === sp && sp > 0, `pinned ${pinned}`);
+    await page.keyboard.press('Escape');
+    await shot('pinned-species');
+    await page.evaluate((id: number) => window.__evo.pinSpecies(id), sp);
 
     // phone-width layout
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

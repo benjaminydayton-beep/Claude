@@ -51,7 +51,8 @@ export interface SpeciesRecord {
   established: Uint8Array;
 }
 
-export type LogKind = 'founding' | 'speciation' | 'extinction' | 'migration';
+/** 'player' = something the player did (tools and world events). */
+export type LogKind = 'founding' | 'speciation' | 'extinction' | 'migration' | 'player';
 
 export interface LogEntry {
   tick: number;
@@ -115,7 +116,7 @@ export class SpeciesTracker {
     return rec;
   }
 
-  private push(e: LogEntry): void {
+  push(e: LogEntry): void {
     this.log.push(e);
     if (this.log.length > MAX_LOG) this.log.splice(0, this.log.length - MAX_LOG);
   }

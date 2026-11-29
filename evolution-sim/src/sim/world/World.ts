@@ -1,6 +1,6 @@
 import type { Rng } from '../core/rng';
 import { BIOMES, type BiomeDef, classifyCell } from './biomes';
-import { generateTerrain } from './terrain';
+import { generateTerrain, findLakes, altitudeCooling } from './terrain';
 import type { Climate } from './climate';
 
 /**
@@ -28,6 +28,8 @@ export class World {
   readonly biome: Uint8Array;
   /** Day/night offset currently applied on top of seasonTemp. */
   dayNight = 0;
+  /** Increments whenever the player reshapes the terrain, so the renderer knows to rebuild. */
+  terrainVersion = 0;
 
   constructor(rng: Rng, size: number) {
     const t = generateTerrain(rng, size);
@@ -78,18 +80,36 @@ export class World {
     const s = this.size;
     const shiftT = climate.longTermTempShift();
     const shiftM = climate.longTermRainShift();
+    const shortT = climate.eventShortTemp;
+    const moistK = climate.eventMoisture;
     for (let y = 0; y < s; y++) {
       const season = climate.seasonOffset(tick, y / s);
       for (let x = 0; x < s; x++) {
         const c = y * s + x;
         // water moderates seasons
         const seasonal = this.elevation[c] < 0 ? season * 0.5 : season;
-        this.seasonTemp[c] = this.baseTemp[c] + this.tempOffset[c] + shiftT + seasonal;
-        const m = this.baseMoist[c] + this.moistOffset[c] + shiftM;
+        this.seasonTemp[c] = this.baseTemp[c] + this.tempOffset[c] + shiftT + shortT + seasonal;
+        const m = (this.baseMoist[c] + this.moistOffset[c] + shiftM) * moistK;
         this.moisture[c] = m < 0 ? 0 : m > 1 ? 1 : m;
       }
     }
     this.dayNight = climate.dayNightOffset(tick);
+  }
+
+  /**
+   * Change a cell's height (terraforming). Its base temperature follows: higher ground is colder,
+   * by the same altitude rule the world was generated with. Call terrainChanged() when done.
+   */
+  setElevation(c: number, e: number): void {
+    const next = Math.max(-1, Math.min(1, e));
+    this.baseTemp[c] += altitudeCooling(this.elevation[c]) - altitudeCooling(next);
+    this.elevation[c] = next;
+  }
+
+  /** After editing heights: re-find which water is lake and which is ocean. */
+  terrainChanged(): void {
+    findLakes(this.size, this.elevation, this.lake);
+    this.terrainVersion++;
   }
 
   /** Reclassify every cell's biome from its long-term climate. Returns number of cells that changed. */

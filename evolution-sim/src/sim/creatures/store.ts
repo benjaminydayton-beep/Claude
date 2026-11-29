@@ -30,9 +30,12 @@ export const enum DeathCause {
   Drowned = 3,
   Exposure = 4,
   Killed = 5,
+  Plague = 6,
+  Meteor = 7,
+  Culled = 8,
 }
-export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned', 'died of heat or cold', 'killed by predators'];
-export const DEATH_CAUSES = 6;
+export const DEATH_LABELS = ['starved', 'died of thirst', 'died of old age', 'drowned', 'died of heat or cold', 'killed by predators', 'died of plague', 'killed by the meteor', 'removed by you'];
+export const DEATH_CAUSES = 9;
 
 type ArrayCtor = Float64ArrayConstructor | Float32ArrayConstructor | Int32ArrayConstructor | Uint32ArrayConstructor | Uint8ArrayConstructor | Uint16ArrayConstructor;
 
@@ -103,6 +106,9 @@ const FIELDS = {
   attackedAgo: [Uint16Array, 1],
   /** Current fear level 0..1 (for alarm calls and the inspector). */
   fear: [Float32Array, 1],
+  /** Plague: ticks of infection left (0 = not infected), and ticks of immunity left afterwards. */
+  infected: [Uint16Array, 1],
+  immune: [Uint16Array, 1],
   genome: [Float32Array, GENE_COUNT * 2],
   traits: [Float32Array, TRAIT_COUNT],
 } as const satisfies Record<string, readonly [ArrayCtor, number]>;
@@ -159,6 +165,8 @@ export class CreatureStore {
   corpse!: Int32Array;
   attackedAgo!: Uint16Array;
   fear!: Float32Array;
+  infected!: Uint16Array;
+  immune!: Uint16Array;
   genome!: Float32Array;
   traits!: Float32Array;
 

@@ -5,12 +5,16 @@
  * src/sim) only to decide how many ticks to run.
  */
 import { Simulation, RENDER_STRIDE } from '../sim/Simulation';
+import { Session } from '../sim/Session';
 import { TICKS_PER_SECOND } from '../sim/core/clock';
 import type { ToWorker, FromWorker, FieldsMessage } from '../sim/protocol';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
+let session: Session | null = null;
+/** The current simulation (it changes on undo, which restores an earlier copy). */
 let sim: Simulation | null = null;
+let postedTerrainVersion = -1;
 let multiplier = 1;
 let paused = false;
 let owed = 0; // ticks owed (fractional)
@@ -47,6 +51,34 @@ function postWorld(s: Simulation): void {
   });
 }
 
+function postTerrain(s: Simulation): void {
+  postedTerrainVersion = s.world.terrainVersion;
+  post({ t: 'terrain', elevation: s.world.elevation.slice(), lake: s.world.lake.slice() });
+}
+
+function postTools(s: Simulation): void {
+  if (!session) return;
+  post({
+    t: 'tools',
+    tick: s.tick,
+    undo: session.undoList(),
+    events: s.activeEvents(),
+    climate: { globalTemp: s.climate.globalTemp, globalRain: s.climate.globalRain, yearDays: s.climate.yearDays },
+    sick: s.population.sick,
+  });
+}
+
+/** After a command or an undo: send everything that may have changed straight away. */
+function afterChange(): void {
+  if (!session) return;
+  sim = session.sim;
+  // an undo restores an older copy: its terrain may differ in either direction
+  if (sim.world.terrainVersion !== postedTerrainVersion) postTerrain(sim);
+  postFields(sim);
+  postTools(sim);
+  lastFieldsPost = performance.now();
+}
+
 function postFields(s: Simulation): void {
   const w = s.world;
   const plant = new Float32Array(s.plants.biomass);
@@ -66,6 +98,7 @@ function postFields(s: Simulation): void {
   meatEaters = s.meatEaterCount();
   lastFieldsBiomeVersion = s.biomeVersion;
   post({ t: 'species', tick: s.tick, species: s.speciesSummary(), log: s.eventLog() });
+  postTools(s);
 }
 
 function postFrame(s: Simulation, now: number): void {
@@ -146,7 +179,7 @@ function runLoop(sim: Simulation): void {
     owed += (elapsed / 1000) * TICKS_PER_SECOND * multiplier;
     const start = performance.now();
     while (owed >= 1 && performance.now() - start < BUDGET_MS) {
-      sim.step(1);
+      session!.step(1);
       owed -= 1;
     }
     // if we cannot keep up, drop the backlog instead of spiralling
@@ -173,11 +206,13 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       framesInFlight = Math.max(0, framesInFlight - 1);
     } else if (msg.t === 'init') {
       framesInFlight = 0;
-      sim = new Simulation({ seed: msg.seed, size: msg.size });
+      session = new Session({ seed: msg.seed, size: msg.size });
+      sim = session.sim;
       owed = 0;
       speedWindow = [];
       lastTime = performance.now();
       postWorld(sim);
+      postedTerrainVersion = sim.world.terrainVersion;
       postFields(sim);
       lastFieldsPost = lastTime;
       if (!timer) loop();
@@ -185,6 +220,19 @@ ctx.onmessage = (e: MessageEvent<ToWorker>) => {
       if (sim) post({ t: 'histogram', ...sim.traitHistogram(msg.speciesId, msg.trait) });
     } else if (msg.t === 'inspect') {
       post({ t: 'inspect', id: msg.id, report: sim ? sim.inspect(msg.id) : null });
+    } else if (msg.t === 'cmd') {
+      if (!session) return;
+      const r = session.run(msg.cmd);
+      post({ t: 'result', ok: r.ok, message: r.message });
+      if (r.ok) afterChange();
+    } else if (msg.t === 'undo') {
+      if (!session) return;
+      const u = session.undo();
+      post(u ? { t: 'result', ok: true, message: `Undid ${u.label}.`, undone: u } : { t: 'result', ok: false, message: 'Nothing to undo.' });
+      if (u) {
+        speedWindow = [];
+        afterChange();
+      }
     } else if (msg.t === 'speed') {
       multiplier = msg.multiplier;
       paused = msg.paused;

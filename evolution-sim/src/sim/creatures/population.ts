@@ -2,7 +2,8 @@ import type { Rng } from '../core/rng';
 import { DT as DT_, DAY_TICKS as DAY_TICKS_ } from '../core/clock';
 import type { EnergyLedger } from '../core/ledger';
 import { T, TRAIT_COUNT as TC } from '../traits/traits';
-import { makeChild, makeFounder } from '../genetics/genetics';
+import { makeChild, makeFounder, express } from '../genetics/genetics';
+import { GENE_COUNT } from '../traits/traits';
 import { Action, DeathCause, CreatureStore } from './store';
 import * as P from './physiology';
 import {
@@ -52,6 +53,24 @@ const DRINK_RATE = 0.5;
  */
 const AGEING_SHAPE = 4;
 
+/**
+ * Plague (started by the player). An infected creature loses health for the length of its illness and
+ * cannot heal meanwhile; a creature that was already weak may die. Each check (every DECIDE_EVERY
+ * ticks) every healthy creature within PLAGUE_CONTACT metres of a sick one may catch it, so the
+ * disease spreads fastest where animals crowd together. Survivors are immune for a few days. It
+ * depends on contact only, never on any particular trait: what it selects for is up to evolution
+ * (for example, less crowding).
+ */
+export const PLAGUE_CONTACT = 1.6;
+export const PLAGUE_TRANSMIT = 0.05;
+/** Health lost per second while ill. */
+export const PLAGUE_DAMAGE = 0.025;
+/** Illness lasts between these many ticks (25–45 s). */
+export const PLAGUE_MIN_TICKS = 500;
+export const PLAGUE_MAX_TICKS = 900;
+export const PLAGUE_IMMUNITY_TICKS = 4 * DAY_TICKS;
+const NEAR_SICK = new Int32Array(64);
+
 interface PendingBirth {
   a: number;
   b: number;
@@ -98,11 +117,16 @@ export class Population {
   private dead: number[] = [];
 
   private corpses: Corpses;
+  /** Random numbers for catching the plague (its own stream, so it only draws while a plague runs). */
+  private diseaseRng: Rng;
+  /** Creatures currently ill with plague. */
+  sick = 0;
 
   constructor(world: World, water: WaterMap, plants: Plants, corpses: Corpses, behaviorRng: Rng, geneticsRng: Rng, mortalityRng: Rng) {
     this.hash = new SpatialHash(world.extent, 8);
     this.geneticsRng = geneticsRng;
     this.mortalityRng = mortalityRng;
+    this.diseaseRng = mortalityRng.fork('disease');
     this.corpses = corpses;
     this.ctx = { store: this.store, world, water, plants, corpses, hash: this.hash, rng: behaviorRng };
   }
@@ -118,8 +142,10 @@ export class Population {
   /**
    * Place `count` founders of the simple base template near (x, y). Returns the energy created,
    * which the caller books (initial stock at world creation, or player-added later).
+   * With `copyFrom` (slots of living creatures), each newcomer instead gets an exact copy of one of
+   * their genomes (the invasive-species tool).
    */
-  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array): number {
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array, copyFrom?: number[]): number {
     const s = this.store;
     const w = this.ctx.world;
     let energy = 0;
@@ -133,7 +159,11 @@ export class Population {
         if (!BIOMES[w.biome[c]].water && !BIOMES[w.biome[c]].barrier) break;
       }
       const slot = s.allocate();
-      makeFounder(s, slot, rng, template);
+      if (copyFrom && copyFrom.length > 0) {
+        const src = copyFrom[i % copyFrom.length];
+        s.genome.copyWithin(slot * GENE_COUNT * 2, src * GENE_COUNT * 2, (src + 1) * GENE_COUNT * 2);
+        express(s, slot);
+      } else makeFounder(s, slot, rng, template);
       s.x[slot] = Math.min(w.extent - 1, Math.max(1, px));
       s.y[slot] = Math.min(w.extent - 1, Math.max(1, py));
       s.heading[slot] = rng.next() * Math.PI * 2;
@@ -164,6 +194,7 @@ export class Population {
     let metabolism = 0;
     let digestion = 0;
     let deathLoss = 0;
+    let sick = 0;
     const sun = sunFactor(w);
 
     for (let i = 0; i < s.end; i++) {
@@ -296,6 +327,13 @@ export class Population {
       if (drowning) damage += DROWNING_DAMAGE;
       const exposure = stress > STRESS_DAMAGE_START;
       if (exposure) damage += (stress - STRESS_DAMAGE_START) * STRESS_DAMAGE_RATE;
+      const ill = s.infected[i] > 0;
+      if (ill) {
+        damage += PLAGUE_DAMAGE;
+        sick++;
+        if (scheduled) this.spread(i);
+        if (--s.infected[i] === 0) s.immune[i] = PLAGUE_IMMUNITY_TICKS;
+      } else if (s.immune[i] > 0) s.immune[i]--;
       if (damage > 0) s.health[i] -= damage * DT;
       else if (s.hydration[i] > 0.3 && s.energy[i] > 0.2 * maxE && ageFrac < 1) s.health[i] = Math.min(1, s.health[i] + HEAL_RATE * DT);
       s.age[i]++;
@@ -306,6 +344,8 @@ export class Population {
         const killed = s.attackedAgo[i] > 0 && s.attackedAgo[i] < ATTACK_MEMORY_TICKS && s.health[i] <= 0;
         const cause = killed
           ? DeathCause.Killed
+          : ill && s.health[i] <= 0
+          ? DeathCause.Plague
           : drowning
           ? DeathCause.Drowned
           : starving || s.body[i] <= 1
@@ -327,12 +367,50 @@ export class Population {
         this.dead.push(i);
       }
     }
+    this.sick = sick;
     ledger.metabolism += metabolism;
     ledger.digestionLoss += digestion;
     ledger.deathLoss += deathLoss;
     this.applyBirths(tick, ledger);
     for (const d of this.dead) this.store.release(d);
     this.dead.length = 0;
+  }
+
+  /** Sick creature i may pass the plague to healthy, non-immune creatures within contact distance. */
+  private spread(i: number): void {
+    const s = this.store;
+    const n = this.hash.query(s.x[i], s.y[i], PLAGUE_CONTACT, NEAR_SICK);
+    for (let k = 0; k < n; k++) {
+      const j = NEAR_SICK[k];
+      if (j === i || !s.alive[j] || s.infected[j] > 0 || s.immune[j] > 0) continue;
+      const dx = s.x[j] - s.x[i];
+      const dy = s.y[j] - s.y[i];
+      if (dx * dx + dy * dy > PLAGUE_CONTACT * PLAGUE_CONTACT) continue;
+      if (this.diseaseRng.next() < PLAGUE_TRANSMIT) this.infect(j);
+    }
+  }
+
+  /** Make creature j ill (if it is not already ill or immune). */
+  infect(j: number): boolean {
+    const s = this.store;
+    if (!s.alive[j] || s.infected[j] > 0 || s.immune[j] > 0) return false;
+    s.infected[j] = PLAGUE_MIN_TICKS + this.diseaseRng.int(PLAGUE_MAX_TICKS - PLAGUE_MIN_TICKS + 1);
+    return true;
+  }
+
+  /**
+   * Remove a living creature at once (player tools: cull, meteor). Its body becomes a corpse, so its
+   * energy stays in the world. Only call between ticks.
+   */
+  kill(slot: number, cause: DeathCause, ledger: EnergyLedger): void {
+    const s = this.store;
+    if (!s.alive[slot]) return;
+    this.counters.deaths[cause]++;
+    this.corpses.add(s.x[slot], s.y[slot], Math.max(0, s.energy[slot]) + Math.max(0, s.body[slot]), ledger, this.ctx.plants);
+    s.energy[slot] = 0;
+    s.body[slot] = 0;
+    s.infected[slot] = 0;
+    s.release(slot);
   }
 
   /**

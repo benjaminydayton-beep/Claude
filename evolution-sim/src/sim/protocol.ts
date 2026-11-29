@@ -4,12 +4,13 @@
  */
 import type { Calendar } from './core/clock';
 import type { LedgerTotals } from './core/ledger';
+import type { Command } from './tools/commands';
 
 export const SPEEDS = [1, 2, 5, 10, 25, 50, 100] as const;
 /**
  * Floats per creature in the render buffer (see Simulation.renderBuffer):
  * [id, x, y, heading, mass, speed, colourRGB, flags, species, diet, defense, insulation, sensory,
- *  swimming, adultMass]. flags = action + 8 × moving.
+ *  swimming, adultMass]. flags = action + 8 × moving + 16 × ill with plague.
  */
 export const RENDER_STRIDE = 15;
 /** Offsets of each field in the render buffer. */
@@ -25,7 +26,11 @@ export type ToWorker =
   /** Trait distribution for one species (or 0 = every creature). */
   | { t: 'histogram'; speciesId: number; trait: string }
   /** The page finished handling a frame; the worker may send the next one (back-pressure). */
-  | { t: 'ack' };
+  | { t: 'ack' }
+  /** A player tool or world event (applied between ticks; undoable). */
+  | { t: 'cmd'; cmd: Command }
+  /** Undo the most recent player action. */
+  | { t: 'undo' };
 
 export interface CreatureReport {
   id: number;
@@ -63,6 +68,9 @@ export interface CreatureReport {
   effPlant: number;
   effMeat: number;
   fear: number;
+  /** Plague: seconds of illness left (0 = not ill), and days of immunity left. */
+  illSeconds: number;
+  immuneDays: number;
   /** How hard it is to spot here (camouflage + cover), 0..1. */
   hidden: number;
   speciesId: number;
@@ -89,7 +97,7 @@ export interface SpeciesSummary {
 
 export interface LogEntrySummary {
   tick: number;
-  kind: 'founding' | 'speciation' | 'extinction' | 'migration';
+  kind: 'founding' | 'speciation' | 'extinction' | 'migration' | 'player';
   text: string;
   speciesId: number;
   x: number;
@@ -178,6 +186,33 @@ export interface FrameMessage {
   population: PopulationSummary;
 }
 
+/** The terrain heights changed (player tools or undo). */
+export interface TerrainMessage {
+  t: 'terrain';
+  elevation: Float32Array;
+  lake: Uint8Array;
+}
+
+/** What a player command did. */
+export interface ResultMessage {
+  t: 'result';
+  ok: boolean;
+  message: string;
+  /** Set for undo: the action undone and how many ticks were rewound. */
+  undone?: { label: string; rewoundTicks: number };
+}
+
+/** State of the player's tools: undo history, active events, climate settings. */
+export interface ToolsMessage {
+  t: 'tools';
+  tick: number;
+  undo: { label: string; tick: number }[];
+  events: { kind: string; label: string; describe: string; strength: number; daysLeft: number }[];
+  climate: { globalTemp: number; globalRain: number; yearDays: number };
+  /** Creatures ill with plague right now. */
+  sick: number;
+}
+
 export interface ErrorMessage {
   t: 'error';
   message: string;
@@ -197,4 +232,4 @@ export interface HistogramMessage {
   n: number;
 }
 
-export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | HistogramMessage | ErrorMessage;
+export type FromWorker = WorldMessage | FieldsMessage | FrameMessage | InspectMessage | SpeciesMessage | HistogramMessage | TerrainMessage | ResultMessage | ToolsMessage | ErrorMessage;

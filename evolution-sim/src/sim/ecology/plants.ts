@@ -41,6 +41,9 @@ export class Plants {
    * Growth is multiplied by soilFactor(): 0.85 at bare soil, 1 at normal, up to 1.45 when rich.
    */
   readonly soil: Float32Array;
+  /** World-event multipliers (food boom, dust winter); 1 = normal. */
+  capacityFactor = 1;
+  growthFactor = 1;
   private world: World;
 
   constructor(world: World) {
@@ -65,7 +68,7 @@ export class Plants {
   updateCapacity(): void {
     const w = this.world;
     for (let c = 0; c < w.cells; c++) {
-      this.capacity[c] = capacityOf(BIOMES[w.biome[c]].capacity, w.moisture[c], w.baseMoist[c], w.seasonTemp[c], w.elevation[c] < 0);
+      this.capacity[c] = this.capacityFactor * capacityOf(BIOMES[w.biome[c]].capacity, w.moisture[c], w.baseMoist[c] + w.moistOffset[c], w.seasonTemp[c], w.elevation[c] < 0);
     }
   }
 
@@ -74,6 +77,7 @@ export class Plants {
     const s = w.size;
     const dt = DT * PLANT_UPDATE_STRIDE;
     const row0 = tick % PLANT_UPDATE_STRIDE;
+    const boost = this.growthFactor;
     let grown = 0;
     let died = 0;
     for (let y = row0; y < s; y += PLANT_UPDATE_STRIDE) {
@@ -84,7 +88,7 @@ export class Plants {
         let next: number;
         if (P <= K) {
           if (K <= 0) continue;
-          const r = BIOMES[w.biome[c]].regrowth * temperatureFactor(w.seasonTemp[c]) * soilFactor(this.soil[c]);
+          const r = BIOMES[w.biome[c]].regrowth * temperatureFactor(w.seasonTemp[c]) * soilFactor(this.soil[c]) * boost;
           const room = 1 - P / K;
           next = P + (r * P * room + SEED_RAIN * K * room * (r > 0 ? 1 : 0)) * dt;
           if (next > K) next = K;

@@ -85,6 +85,7 @@ export class Inspector {
       <div class="row-bar"><span>Body</span>${bar(r.bodyMass / r.adultMass, 'body')}<span class="num">${fmt(r.bodyMass, 2)}/${fmt(r.adultMass, 2)} kg</span></div>
       <div class="row-bar"><span>Water</span>${bar(r.hydration, 'water')}<span class="num">${fmt(r.hydration * 100, 0)}%</span></div>
       <div class="row-bar"><span>Health</span>${bar(r.health, 'health')}<span class="num">${fmt(r.health * 100, 0)}%</span></div>
+      ${r.illSeconds > 0 ? `<p class="small warn">🦠 Ill with plague: losing health for another ${fmt(r.illSeconds, 0)} s, and catching it spreads to anyone close by.</p>` : r.immuneDays > 0 ? `<p class="small dim">Survived the plague: immune for ${fmt(r.immuneDays, 1)} more days.</p>` : ''}
       <p class="small">Digests ${fmt(r.effPlant * 100, 0)}% of plant energy and ${fmt(r.effMeat * 100, 0)}% of meat energy ·
         ${fmt(r.hidden * 100, 0)}% hidden here (colour + cover)${r.fear > 0.05 ? ` · <b class="warn">fear ${fmt(r.fear * 100, 0)}%</b>` : ''}</p>
       <p class="small ${r.stress > 0 ? 'warn' : ''}">Feels ${fmt(r.feltTemperature)} °C (air ${fmt(r.temperature)} °C plus its own warmth) · comfortable ${fmt(r.comfortLow)} to ${fmt(r.comfortHigh)} °C${

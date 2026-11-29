@@ -8,6 +8,8 @@ export interface AnalysisCallbacks {
   requestHistogram(speciesId: number, trait: string): void;
   goTo(x: number, y: number): void;
   showRanges(): void;
+  /** A species was pinned (0 = unpinned): highlight it on the map. */
+  onPin(id: number): void;
 }
 
 type Tab = 'tree' | 'populations' | 'traits' | 'events';
@@ -28,10 +30,12 @@ export class AnalysisPanel {
   private data: SpeciesMessage | null = null;
   private byId = new Map<number, SpeciesSummary>();
   private selected = -1;
+  /** Pinned species (0 = none): highlighted in every chart and on the map. */
+  pinned = 0;
   private histogram: HistogramMessage | null = null;
   private histSpecies = 0;
   private histTrait = 'size';
-  private eventFilter: Record<LogEntrySummary['kind'], boolean> = { speciation: true, extinction: true, migration: true, founding: true };
+  private eventFilter: Record<LogEntrySummary['kind'], boolean> = { speciation: true, extinction: true, migration: true, founding: true, player: true };
   // tree view transform: ticks → px (scale, offset) and vertical scroll
   private zoom = 1;
   private panX = 0;
@@ -100,6 +104,8 @@ export class AnalysisPanel {
         if (s) this.cb.goTo(s.x, s.y);
       }
       if (t.closest('[data-ranges]')) this.cb.showRanges();
+      const pin = t.closest<HTMLElement>('[data-pin]');
+      if (pin) this.pin(Number(pin.dataset.pin));
       const ev = t.closest<HTMLElement>('[data-ex]');
       if (ev) this.cb.goTo(Number(ev.dataset.ex), Number(ev.dataset.ey));
       if (t.closest('[data-histogram]')) {
@@ -116,6 +122,14 @@ export class AnalysisPanel {
       if (t.dataset.kind) this.renderEvents();
     });
     window.addEventListener('resize', () => this.draw());
+  }
+
+  /** Pin a species (or unpin it if it is already pinned). */
+  pin(id: number): void {
+    this.pinned = this.pinned === id ? 0 : id;
+    this.cb.onPin(this.pinned);
+    this.renderDetail();
+    this.draw();
   }
 
   get open(): boolean {
@@ -230,6 +244,7 @@ export class AnalysisPanel {
       if (yy < -10 || yy > h + 10) continue;
       const extinct = s.extinctTick !== null;
       const col = extinct ? '#6b7480' : hex(speciesColor(s.id));
+      g.globalAlpha = this.pinned && n.id !== this.pinned ? 0.35 : 1;
       if (n.parentRow >= 0) {
         g.strokeStyle = 'rgba(200,210,220,0.45)';
         g.lineWidth = 1;
@@ -253,8 +268,9 @@ export class AnalysisPanel {
       }
       g.fillStyle = extinct ? '#8a94a0' : '#e8edf2';
       g.font = `${n.id === this.selected ? 'bold ' : ''}12px system-ui`;
-      g.fillText(`${extinct ? '† ' : ''}${s.name}${extinct ? '' : ` (${s.population})`}`, Math.max(x0, x1) + 8, yy + 4);
+      g.fillText(`${n.id === this.pinned ? '📌 ' : ''}${extinct ? '† ' : ''}${s.name}${extinct ? '' : ` (${s.population})`}`, Math.max(x0, x1) + 8, yy + 4);
     }
+    g.globalAlpha = 1;
     if (this.nodes.length === 0) {
       g.fillStyle = '#9aa8b6';
       g.fillText('No species yet.', 20, 30);
@@ -313,7 +329,7 @@ export class AnalysisPanel {
     for (let j = order.length - 1; j >= 0; j--) {
       const s = order[j];
       g.fillStyle = hex(speciesColor(s.id));
-      g.globalAlpha = s.id === this.selected || this.selected < 0 ? 0.9 : 0.45;
+      g.globalAlpha = this.pinned ? (s.id === this.pinned ? 1 : 0.22) : s.id === this.selected || this.selected < 0 ? 0.9 : 0.45;
       g.beginPath();
       g.moveTo(xOf(xs[0]), yOf(0));
       for (let k = 0; k < xs.length; k++) g.lineTo(xOf(xs[k]), yOf(tops[j][k]));
@@ -472,7 +488,7 @@ export class AnalysisPanel {
     if (!this.data) return;
     const html = document.getElementById('analysis-html')!;
     const f = this.eventFilter;
-    const kinds: [LogEntrySummary['kind'], string][] = [['speciation', 'New species'], ['extinction', 'Extinctions'], ['migration', 'New biomes'], ['founding', 'Arrivals']];
+    const kinds: [LogEntrySummary['kind'], string][] = [['speciation', 'New species'], ['extinction', 'Extinctions'], ['migration', 'New biomes'], ['founding', 'Arrivals'], ['player', 'Your actions']];
     const items = this.data.log.filter((e) => f[e.kind]).slice(-150).reverse();
     const next =
       `<div class="event-filters">${kinds.map(([k, l]) => `<label class="log-k ${k}"><input type="checkbox" data-kind="${k}" ${f[k] ? 'checked' : ''}> ${l}</label>`).join(' ')}</div>` +
@@ -508,7 +524,7 @@ export class AnalysisPanel {
       <p class="small">${s.extinctTick !== null ? `<b>Extinct</b> on day ${days(s.extinctTick)}` : `<b>${s.population}</b> alive`} · peak ${s.peakPopulation} · founded day ${days(s.foundedTick)} · lives mostly in ${esc(s.homeBiome.toLowerCase())}</p>
       <p class="small">Ancestry: ${chain.length ? chain.map((p) => `<a data-species="${p.id}"><i>${esc(p.name)}</i></a>`).join(' ← ') : 'an original lineage'}</p>
       ${spark}
-      <div class="row small"><button class="btn tiny" data-goto="${s.id}">Fly there</button> <button class="btn tiny" data-ranges="1">Show species ranges</button> <button class="btn tiny" data-histogram="1">Trait histograms</button></div>
+      <div class="row small"><button class="btn tiny" data-goto="${s.id}">Fly there</button> <button class="btn tiny" data-ranges="1">Show species ranges</button> <button class="btn tiny" data-histogram="1">Trait histograms</button> <button class="btn tiny ${this.pinned === s.id ? 'on' : ''}" data-pin="${s.id}" title="Highlight this species on the map (others are dimmed) and in every chart">📌 ${this.pinned === s.id ? 'Pinned' : 'Pin'}</button></div>
       <table class="detail-traits"><thead><tr><th>Trait (average)</th><th>Here</th><th>${parent ? 'Parent' : ''}</th><th></th></tr></thead><tbody>${rows}</tbody></table>
       <p class="dim small">▲▼ mark traits that differ from the parent species by more than 3% of their range.</p>`;
   }

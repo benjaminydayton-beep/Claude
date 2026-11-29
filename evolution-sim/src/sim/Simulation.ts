@@ -1,9 +1,12 @@
 import { Rng } from './core/rng';
 import { StateHasher } from './core/hash';
 import { EnergyLedger } from './core/ledger';
-import { DAY_TICKS, DEFAULT_YEAR_DAYS, calendar, type Calendar } from './core/clock';
+import { DAY_TICKS, DT, DEFAULT_YEAR_DAYS, type Calendar } from './core/clock';
 import { World } from './world/World';
 import { Climate } from './world/climate';
+import { WorldEvents, EVENT_SHAPES, envelope, eventDurationTicks } from './world/events';
+import { applyCommand } from './tools/tools';
+import type { Command, CommandResult } from './tools/commands';
 import { WaterMap } from './world/water';
 import { BIOMES } from './world/biomes';
 import { Plants } from './ecology/plants';
@@ -71,12 +74,18 @@ export class Simulation {
   readonly ledger = new EnergyLedger();
   readonly stats = new StatsHistory();
   readonly species: SpeciesTracker;
+  /** Timed world events the player started (ice age, drought, ...). */
+  readonly events = new WorldEvents();
+  /** Random numbers for player tools (where newcomers stand, who a meteor kills, ...). */
+  readonly toolsRng: Rng;
   private rng: Rng;
   private climateRng: Rng;
   private behaviorRng: Rng;
   private geneticsRng: Rng;
   private spawnRng: Rng;
   private mortalityRng: Rng;
+  /** True while event effects are applied (so they are reset once the last event ends). */
+  private eventsLive = false;
   /** Increments whenever any cell changes biome, so the renderer knows to refresh. */
   biomeVersion = 0;
 
@@ -89,6 +98,7 @@ export class Simulation {
     this.geneticsRng = this.rng.fork('genetics');
     this.spawnRng = this.rng.fork('spawn');
     this.mortalityRng = this.rng.fork('mortality');
+    this.toolsRng = this.rng.fork('tools');
     this.species = new SpeciesTracker(this.rng.fork('species'));
     this.world = new World(this.rng.fork('world'), this.cfg.size);
     cfg.editWorld?.(this.world);
@@ -172,6 +182,7 @@ export class Simulation {
     const w = this.world;
     if (t % Climate.DRIFT_INTERVAL === 0) this.climate.stepDrift();
     if (t % FIELD_INTERVAL === 0) {
+      if (this.events.active.length || this.eventsLive) this.refreshEventEffects();
       w.updateFields(t, this.climate);
       this.plants.updateCapacity();
     } else {
@@ -191,12 +202,66 @@ export class Simulation {
     if (t % SAMPLE_INTERVAL === 0) this.recordStats();
   }
 
+  /**
+   * Apply a player command now (between ticks). Returns what happened in plain English.
+   * Use Session.run() in the game: it also keeps undo snapshots and the command log.
+   */
+  apply(cmd: Command, announce = true): CommandResult {
+    const result = applyCommand(this, cmd);
+    if (result.ok && announce) {
+      const half = this.world.extent / 2;
+      const x = 'x' in cmd && cmd.x !== undefined ? cmd.x : half;
+      const y = 'y' in cmd && cmd.y !== undefined ? cmd.y : half;
+      this.species.push({ tick: this.tick, kind: 'player', text: result.message, speciesId: 0, x, y });
+    }
+    return result;
+  }
+
+  /** Recompute the combined effect of active world events (and drop finished ones). */
+  refreshEventEffects(): void {
+    this.events.prune(this.tick);
+    const fx = this.events.effects(this.tick);
+    this.climate.eventLongTemp = fx.longTemp;
+    this.climate.eventShortTemp = fx.shortTemp;
+    this.climate.eventMoisture = fx.moisture;
+    this.plants.growthFactor = fx.growth;
+    this.plants.capacityFactor = fx.capacity;
+    this.eventsLive = this.events.active.length > 0;
+  }
+
+  /** Active world events with how far along they are, for the UI. */
+  activeEvents(): { kind: string; label: string; describe: string; strength: number; daysLeft: number }[] {
+    return this.events.active.map((e) => ({
+      kind: e.kind,
+      label: EVENT_SHAPES[e.kind].label,
+      describe: EVENT_SHAPES[e.kind].describe,
+      strength: envelope(e.kind, this.tick - e.startTick),
+      daysLeft: (eventDurationTicks(e.kind) - (this.tick - e.startTick)) / DAY_TICKS,
+    }));
+  }
+
+  /** After the terrain was edited: rebuild everything that depends on it. */
+  terrainEdited(): void {
+    this.world.terrainChanged();
+    this.climateEdited();
+  }
+
+  /** After the climate (or a cell's local climate) changed: refresh fields, biomes, water and plants now. */
+  climateEdited(): void {
+    const w = this.world;
+    w.updateFields(this.tick, this.climate);
+    w.reclassify(this.climate);
+    this.biomeVersion++;
+    this.water.update();
+    this.plants.updateCapacity();
+  }
+
   private recordStats(): void {
     this.stats.record(this.tick, this.world, this.plants, this.population, this.climate.longTermTempShift(), this.climate.longTermRainShift(), this.species.living().length);
   }
 
   calendar(): Calendar {
-    return calendar(this.tick, this.cfg.yearDays);
+    return this.climate.calendar(this.tick);
   }
 
   /** Total energy currently held in the world: plants + living creatures + corpses. */
@@ -227,7 +292,7 @@ export class Simulation {
       out[o + RB.mass] = currentMass(s, i);
       out[o + RB.speed] = s.traits[tb + T.speed];
       out[o + RB.color] = hslToPacked(s.traits[tb + T.hue], s.traits[tb + T.saturation], s.traits[tb + T.lightness]);
-      out[o + RB.flags] = s.action[i] + (s.moving[i] > 0.05 ? 8 : 0);
+      out[o + RB.flags] = s.action[i] + (s.moving[i] > 0.05 ? 8 : 0) + (s.infected[i] > 0 ? 16 : 0);
       out[o + RB.species] = s.species[i];
       out[o + RB.diet] = s.traits[tb + T.diet];
       out[o + RB.defense] = s.traits[tb + T.defense];
@@ -285,6 +350,8 @@ export class Simulation {
       effPlant: s.effPlant[i],
       effMeat: s.effMeat[i],
       fear: s.fear[i],
+      illSeconds: s.infected[i] * DT,
+      immuneDays: s.immune[i] / DAY_TICKS,
       hidden: hiddenness(s, w, i),
       speciesId: s.species[i],
       speciesName: this.species.get(s.species[i])?.name ?? 'unknown',
@@ -408,7 +475,10 @@ export class Simulation {
     h.number(this.tick);
     h.array(this.rng.getState()).array(this.climateRng.getState()).array(this.behaviorRng.getState()).array(this.geneticsRng.getState()).array(this.spawnRng.getState()).array(this.mortalityRng.getState());
     h.array(this.climate.serializeState());
+    h.array(this.toolsRng.getState());
+    h.array(this.events.serializeState()).number(this.plants.growthFactor).number(this.plants.capacityFactor);
     h.array(this.world.elevation).array(this.world.seasonTemp).array(this.world.moisture).array(this.world.biome);
+    h.array(this.world.lake).array(this.world.baseTemp).array(this.world.tempOffset).array(this.world.moistOffset);
     h.array(this.plants.biomass).array(this.plants.capacity).array(this.plants.soil);
     h.array(this.corpses.energy).array(this.corpses.x).array(this.corpses.y);
     for (const a of this.population.store.arrays()) h.array(a);

@@ -239,6 +239,8 @@ export const LOD_DISTANCE = 75;
  * Draws all creatures. Positions are interpolated between the two most recent snapshots from the
  * simulation, so movement looks smooth even though the simulation updates at its own rate.
  */
+const SICK = new THREE.Color(0xb5c934);
+
 export class CreatureBodies {
   readonly group = new THREE.Group();
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
@@ -263,6 +265,8 @@ export class CreatureBodies {
   private marker: THREE.Mesh;
   selectedId = -1;
   colorMode: 'genes' | 'species' = 'genes';
+  /** Pinned species (0 = none): every other species is drawn dimmed. */
+  pinnedSpecies = 0;
 
   constructor(capacity = 1024) {
     const m = this.material;
@@ -377,7 +381,11 @@ export class CreatureBodies {
       const phase = time * (6 + 4 * Math.min(2, g.speed)) + id * 1.7;
       if (moving && !inWater) y += Math.abs(Math.sin(phase)) * 0.06 * s;
       const yaw = -heading;
-      tmpC.setHex(this.colorMode === 'species' ? speciesColor(this.cur[o + RB.species]) : this.cur[o + RB.color]);
+      const sp = this.cur[o + RB.species];
+      tmpC.setHex(this.colorMode === 'species' ? speciesColor(sp) : this.cur[o + RB.color]);
+      // plague: sick animals look sickly yellow-green
+      if ((this.cur[o + RB.flags] & 16) !== 0) tmpC.lerp(SICK, 0.6);
+      if (this.pinnedSpecies && sp !== this.pinnedSpecies) tmpC.multiplyScalar(0.28);
       this.positions[i * 3] = x;
       this.positions[i * 3 + 1] = y;
       this.positions[i * 3 + 2] = z;

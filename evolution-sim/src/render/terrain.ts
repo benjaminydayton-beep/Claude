@@ -21,6 +21,7 @@ export class TerrainMesh {
   readonly heights: Float32Array;
   private elevation: Float32Array;
   private colors: Float32Array;
+  private positions: Float32Array;
   private geometry: THREE.BufferGeometry;
   /** For each triangle vertex, the cell index it sits on. */
   private vertCell: Uint32Array;
@@ -36,6 +37,7 @@ export class TerrainMesh {
     const quads = (size - 1) * (size - 1);
     const vcount = quads * 6;
     const positions = new Float32Array(vcount * 3);
+    this.positions = positions;
     this.colors = new Float32Array(vcount * 3);
     this.vertCell = new Uint32Array(vcount);
     this.jitter = new Float32Array(quads * 2);
@@ -71,6 +73,16 @@ export class TerrainMesh {
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95, metalness: 0 });
     this.mesh = new THREE.Mesh(this.geometry, material);
     this.mesh.receiveShadow = true;
+  }
+
+  /** The player reshaped the land: move every vertex to its new height. */
+  setElevation(elevation: Float32Array): void {
+    this.elevation.set(elevation);
+    for (let c = 0; c < this.size * this.size; c++) this.heights[c] = heightOf(elevation[c]);
+    for (let v = 0; v < this.vertCell.length; v++) this.positions[v * 3 + 1] = this.heights[this.vertCell[v]];
+    (this.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
   }
 
   updateColors(mode: OverlayMode, fields: CellFields): void {

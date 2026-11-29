@@ -98,6 +98,53 @@ export class Renderer {
     this.plants.updateBiomass(f.plant, f.biome);
   }
 
+  /** The player reshaped the land (or undid it): move the terrain and replant the props. */
+  updateTerrain(elevation: Float32Array): void {
+    if (!this.terrain) return;
+    this.terrain.setElevation(elevation);
+    this.pendingPropsRebuild = true;
+    this.lastPropsRebuild = -1e9;
+    if (this.fields) this.setFields(this.fields as CellFields & { capacity: Float32Array }, this.propsBiomeVersion);
+    if (this.brushAt) this.setBrush(this.brushAt.x, this.brushAt.z, this.brushAt.r, this.brushAt.color);
+  }
+
+  private brush: THREE.LineLoop | null = null;
+  private brushAt: { x: number; z: number; r: number; color: number } | null = null;
+
+  /** Show the tool's brush as a ring on the ground (r in metres), or hide it with r <= 0. */
+  setBrush(x: number, z: number, r: number, color = 0xffffff): void {
+    if (r <= 0 || !this.terrain) {
+      if (this.brush) this.brush.visible = false;
+      this.brushAt = null;
+      return;
+    }
+    const SEG = 72;
+    if (!this.brush) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SEG * 3), 3));
+      this.brush = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.9 }));
+      this.brush.renderOrder = 10;
+      this.brush.frustumCulled = false;
+      this.scene.add(this.brush);
+    }
+    const pos = this.brush.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let k = 0; k < SEG; k++) {
+      const a = (k / SEG) * Math.PI * 2;
+      const px = x + Math.cos(a) * r;
+      const pz = z + Math.sin(a) * r;
+      pos.setXYZ(k, px, Math.max(WATER_LEVEL, this.terrain.heightAt(px, pz)) + 0.4, pz);
+    }
+    pos.needsUpdate = true;
+    (this.brush.material as THREE.LineBasicMaterial).color.setHex(color);
+    this.brush.visible = true;
+    this.brushAt = { x, z, r, color };
+  }
+
+  /** While a tool is active the left mouse button uses the tool instead of turning the camera. */
+  setToolActive(active: boolean): void {
+    this.controls.mouseButtons.LEFT = active ? (-1 as THREE.MOUSE) : THREE.MOUSE.ROTATE;
+  }
+
   setOverlay(mode: OverlayMode): void {
     this.overlay = mode;
     if (this.fields && this.terrain) this.terrain.updateColors(mode, this.fields);

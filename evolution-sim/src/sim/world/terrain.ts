@@ -60,35 +60,8 @@ export function generateTerrain(rng: Rng, size: number): TerrainData {
     }
   }
 
-  // ---- ocean vs lake: flood fill water from the map border ----
-  const ocean = new Uint8Array(N);
-  const queue = new Int32Array(N);
-  let qh = 0;
-  let qt = 0;
-  for (let i = 0; i < size; i++) {
-    for (const c of [i, (size - 1) * size + i, i * size, i * size + size - 1]) {
-      if (elevation[c] < 0 && !ocean[c]) {
-        ocean[c] = 1;
-        queue[qt++] = c;
-      }
-    }
-  }
-  while (qh < qt) {
-    const c = queue[qh++];
-    const cx = c % size;
-    const cy = (c / size) | 0;
-    for (let k = 0; k < 4; k++) {
-      const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
-      const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
-      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-      const nc = ny * size + nx;
-      if (!ocean[nc] && elevation[nc] < 0) {
-        ocean[nc] = 1;
-        queue[qt++] = nc;
-      }
-    }
-  }
-  for (let c = 0; c < N; c++) lake[c] = elevation[c] < 0 && !ocean[c] ? 1 : 0;
+  // ---- ocean vs lake ----
+  const ocean = findLakes(size, elevation, lake);
 
   // ---- distance to ocean (for coastal moisture) ----
   const oceanDist = distanceField(size, (c) => ocean[c] === 1);
@@ -148,4 +121,41 @@ export function distanceField(size: number, isSource: (c: number) => boolean): F
     }
   }
   return d;
+}
+
+/**
+ * Water cells connected to the map border are ocean; other water cells are lakes. Fills `lake`
+ * (1 = lake) and returns the ocean mask. Re-run after the terrain is edited.
+ */
+export function findLakes(size: number, elevation: Float32Array, lake: Uint8Array): Uint8Array {
+  const N = size * size;
+  const ocean = new Uint8Array(N);
+  const queue = new Int32Array(N);
+  let qh = 0;
+  let qt = 0;
+  for (let i = 0; i < size; i++) {
+    for (const c of [i, (size - 1) * size + i, i * size, i * size + size - 1]) {
+      if (elevation[c] < 0 && !ocean[c]) {
+        ocean[c] = 1;
+        queue[qt++] = c;
+      }
+    }
+  }
+  while (qh < qt) {
+    const c = queue[qh++];
+    const cx = c % size;
+    const cy = (c / size) | 0;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+      const nc = ny * size + nx;
+      if (!ocean[nc] && elevation[nc] < 0) {
+        ocean[nc] = 1;
+        queue[qt++] = nc;
+      }
+    }
+  }
+  for (let c = 0; c < N; c++) lake[c] = elevation[c] < 0 && !ocean[c] ? 1 : 0;
+  return ocean;
 }

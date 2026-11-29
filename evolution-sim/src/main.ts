@@ -4,8 +4,10 @@ import { Hud, type HoverInfo } from './ui/hud';
 import { Inspector } from './ui/inspector';
 import { SpeciesPanel } from './ui/species';
 import { AnalysisPanel } from './ui/analysis';
+import { ToolPanel } from './ui/tools';
+import type { Command } from './sim/tools/commands';
 import { seedFromText } from './sim/core/rng';
-import { RENDER_STRIDE, RB, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage } from './sim/protocol';
+import { RENDER_STRIDE, RB, type FromWorker, type ToWorker, type FieldsMessage, type WorldMessage, type FrameMessage, type ToolsMessage } from './sim/protocol';
 import type { OverlayMode } from './render/colors';
 
 /** Test/debug hook used by the automated browser check (e2e/visual.ts). */
@@ -35,6 +37,20 @@ interface EvoDebug {
   findMeatEater(): number;
   /** Select a creature, follow it with the camera and fly in close. */
   followCreature(id: number): boolean;
+  /** Player tools (browser test). */
+  selectTool(id: string | null): void;
+  sendCommand(cmd: Command): void;
+  undo(): void;
+  undoLabel(): string;
+  toolMessage(): string;
+  elevationAt(x: number, z: number): number;
+  pinSpecies(id: number): void;
+  pinnedSpecies(): number;
+  sickCount(): number;
+  lastResult: { ok: boolean; message: string } | null;
+  activeEvents(): string[];
+  /** World point under the screen centre, or null. */
+  centrePoint(): { x: number; z: number } | null;
 }
 declare global {
   interface Window {
@@ -111,6 +127,24 @@ const debug: EvoDebug = {
     renderer.follow = true;
     return renderer.flyToCreature(id, 9);
   },
+  selectTool: (id) => (id ? tools.selectToolById(id) : tools.selectTool(null)),
+  sendCommand: (cmd) => send({ t: 'cmd', cmd }),
+  undo: () => send({ t: 'undo' }),
+  undoLabel: () => tools.undoLabel(),
+  toolMessage: () => tools.lastMessage(),
+  elevationAt: (x, z) => {
+    if (!world) return NaN;
+    const s = world.size;
+    const cx = Math.min(s - 1, Math.max(0, Math.floor(x / world.cellSize)));
+    const cy = Math.min(s - 1, Math.max(0, Math.floor(z / world.cellSize)));
+    return world.elevation[cy * s + cx];
+  },
+  pinSpecies: (id) => analysis.pin(id),
+  pinnedSpecies: () => renderer.creatures.pinnedSpecies,
+  sickCount: () => lastTools?.sick ?? 0,
+  lastResult: null,
+  activeEvents: () => lastTools?.events.map((e) => e.kind) ?? [],
+  centrePoint: () => renderer.pick(window.innerWidth / 2, window.innerHeight / 2),
 };
 window.__evo = debug;
 window.addEventListener('error', (e) => debug.errors.push(String(e.message)));
@@ -135,6 +169,21 @@ const analysis = new AnalysisPanel(app, {
   requestHistogram: (speciesId, trait) => send({ t: 'histogram', speciesId, trait }),
   goTo: (x, y) => renderer.flyTo(x, y, 60),
   showRanges: () => hud.selectOverlay('species'),
+  onPin: (id) => {
+    renderer.creatures.pinnedSpecies = id;
+  },
+});
+
+let lastTools: ToolsMessage | null = null;
+const tools = new ToolPanel(app, {
+  send: (cmd) => send({ t: 'cmd', cmd }),
+  undo: () => send({ t: 'undo' }),
+  onToolChange: (tool) => {
+    renderer.setToolActive(tool !== null);
+    document.body.classList.toggle('tool-active', tool !== null);
+    if (tool === null) renderer.setBrush(0, 0, 0);
+    else if (brushAt) renderer.setBrush(brushAt.x, brushAt.z, tools.brushRadius(), tools.brushColor());
+  },
 });
 
 const speciesPanel = new SpeciesPanel(document.getElementById('life-section')!, {
@@ -169,6 +218,7 @@ let selectedId = -1;
 let lastInspect = 0;
 function select(id: number): void {
   selectedId = id;
+  document.body.classList.toggle('inspector-open', id >= 0);
   renderer.creatures.selectedId = id;
   if (id < 0) {
     inspector.hide();
@@ -232,9 +282,25 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     case 'histogram':
       analysis.onHistogram(m);
       break;
+    case 'terrain':
+      if (world) {
+        world.elevation = m.elevation;
+        world.lake = m.lake;
+      }
+      renderer.updateTerrain(m.elevation);
+      break;
+    case 'result':
+      debug.lastResult = { ok: m.ok, message: m.message };
+      tools.onResult(m);
+      break;
+    case 'tools':
+      lastTools = m;
+      tools.onTools(m);
+      break;
     case 'species':
       speciesPanel.update(m);
       analysis.update(m);
+      tools.onSpecies(m);
       debug.speciesCount = m.species.filter((x) => x.extinctTick === null && x.population > 0).length;
       break;
     case 'inspect':
@@ -254,6 +320,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
         setTimeout(() => renderer.flyToCreature(id, 90), 300);
       }
       debug.tick = m.tick;
+      tools.setTick(m.tick);
       debug.timeOfDay = m.calendar.timeOfDay;
       break;
     case 'error':
@@ -280,6 +347,11 @@ canvas.addEventListener('pointerleave', () => {
 
 function updateHover(): void {
   if (!hoverPending || !fields || !world) return;
+  // while using a tool the ground info would cover the spot being worked on
+  if (tools.tool) {
+    hud.setHover(null, 0, 0);
+    return;
+  }
   const p = renderer.pick(hoverPending.x, hoverPending.y);
   if (!p) {
     hud.setHover(null, 0, 0);
@@ -303,21 +375,68 @@ function updateHover(): void {
   hud.setHover(info, hoverPending.x, hoverPending.y);
 }
 
+// ---- tools on the map: brush ring follows the mouse; click (or drag, for brushes) to use the tool ----
+let brushAt: { x: number; z: number } | null = null;
+let stroke = 0;
+let painting = false;
+let lastDab = 0;
+let lastDabAt: { x: number; z: number } | null = null;
+/** Minimum time and distance between brush applications while dragging. */
+const DAB_MS = 110;
+
+function useToolAt(p: { x: number; z: number }): void {
+  const cmd = tools.commandAt(p.x, p.z, stroke);
+  if (cmd) send({ t: 'cmd', cmd });
+  lastDab = performance.now();
+  lastDabAt = p;
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!tools.tool) return;
+  const p = renderer.pick(e.clientX, e.clientY);
+  brushAt = p;
+  if (p) renderer.setBrush(p.x, p.z, tools.brushRadius(), tools.brushColor());
+  else renderer.setBrush(0, 0, 0);
+  if (painting && p && performance.now() - lastDab > DAB_MS && (!lastDabAt || Math.hypot(p.x - lastDabAt.x, p.z - lastDabAt.z) > 0.5)) useToolAt(p);
+});
+
 // click a creature to inspect it (a click, not the end of a camera drag)
 let downAt: { x: number; y: number } | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   downAt = { x: e.clientX, y: e.clientY };
+  if (e.button === 0 && tools.tool?.drag) {
+    const p = renderer.pick(e.clientX, e.clientY);
+    if (p) {
+      stroke++;
+      painting = true;
+      useToolAt(p);
+    }
+  }
+});
+window.addEventListener('pointerup', () => {
+  painting = false;
 });
 canvas.addEventListener('pointerup', (e) => {
   if (!downAt || e.button !== 0) return;
   const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
   downAt = null;
   if (moved > 5) return;
+  if (tools.tool) {
+    // single-click tools (meteor, plague, add creatures); brush tools already acted on pointerdown
+    if (!tools.tool.drag) {
+      const p = renderer.pick(e.clientX, e.clientY);
+      if (p) useToolAt(p);
+    }
+    return;
+  }
   const id = renderer.pickCreature(e.clientX, e.clientY);
   if (id >= 0) select(id);
 });
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') select(-1);
+  if (e.key === 'Escape') {
+    if (tools.tool) tools.selectTool(null);
+    else select(-1);
+  }
 });
 
 let hoverFrame = 0;
