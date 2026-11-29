@@ -27,6 +27,12 @@ export interface SimConfig {
   yearDays?: number;
   /** Founding plant-eaters placed at world creation (default 400, in groups of 40). */
   founders?: number;
+  /**
+   * Founding meat-eaters placed at world creation (default 15, in groups of 5 near plant-eater
+   * groups). They come from a simple meat-eater template and evolve freely from there.
+   * (Owner's decision, 2026-11-29: carnivory did not evolve from plant-eaters alone in practical time.)
+   */
+  predatorFounders?: number;
   /** Optional trait values for the world's founders (tests and experiments); default = base template. */
   founderTraits?: Partial<Record<string, number>>;
   /**
@@ -41,6 +47,9 @@ export const FIELD_INTERVAL = 20;
 /** Ticks between biome reclassification. */
 export const BIOME_INTERVAL = 200;
 const FOUNDER_GROUP = 40;
+const PREDATOR_GROUP = 5;
+/** The simple meat-eater template for founding predators (all other traits = base template). */
+export const PREDATOR_TEMPLATE = { diet: 0.85, aggression: 0.5, size: 1.4, speed: 1.15 };
 
 /**
  * The simulation. Pure TypeScript: no DOM, no Three.js, no wall-clock time, no Math.random.
@@ -69,7 +78,7 @@ export class Simulation {
   biomeVersion = 0;
 
   constructor(cfg: SimConfig) {
-    this.cfg = { seed: cfg.seed >>> 0, size: cfg.size ?? 128, yearDays: cfg.yearDays ?? DEFAULT_YEAR_DAYS, founders: cfg.founders ?? 400 };
+    this.cfg = { seed: cfg.seed >>> 0, size: cfg.size ?? 128, yearDays: cfg.yearDays ?? DEFAULT_YEAR_DAYS, founders: cfg.founders ?? 400, predatorFounders: cfg.predatorFounders ?? (cfg.founders === 0 ? 0 : 15) };
     this.founderTemplate = cfg.founderTraits ? templateFor(cfg.founderTraits) : undefined;
     this.rng = new Rng(this.cfg.seed);
     this.climateRng = this.rng.fork('climate');
@@ -105,11 +114,28 @@ export class Simulation {
     let left = total;
     // every founder group comes from the same simple base template: one species
     const root = total > 0 && good.length > 0 ? this.species.newRoot(this.tick, w.extent / 2, w.extent / 2) : 0;
+    const groupCells: number[] = [];
     while (left > 0 && good.length > 0) {
       const c = good[this.spawnRng.int(good.length)];
+      groupCells.push(c);
       const n = Math.min(FOUNDER_GROUP, left);
       energy += this.population.spawnFounders(((c % w.size) + 0.5) * w.cellSize, (Math.floor(c / w.size) + 0.5) * w.cellSize, n, this.spawnRng, this.tick, root, this.founderTemplate);
       left -= n;
+    }
+    // a few meat-eaters, each group next to a plant-eater group, as their own species
+    let predLeft = this.cfg.predatorFounders;
+    if (predLeft > 0 && groupCells.length > 0) {
+      const template = templateFor(PREDATOR_TEMPLATE);
+      let predRoot = 0;
+      for (let g = 0; predLeft > 0; g++) {
+        const c = groupCells[(g * 3) % groupCells.length];
+        const x = ((c % w.size) + 0.5) * w.cellSize;
+        const y = (Math.floor(c / w.size) + 0.5) * w.cellSize;
+        if (!predRoot) predRoot = this.species.newRoot(this.tick, x, y);
+        const n = Math.min(PREDATOR_GROUP, predLeft);
+        energy += this.population.spawnFounders(x, y, n, this.spawnRng, this.tick, predRoot, template);
+        predLeft -= n;
+      }
     }
     return energy;
   }
