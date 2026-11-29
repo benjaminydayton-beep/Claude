@@ -10,6 +10,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 |---|---|---|
 | a: terrain + biomes + plants | `8d7b4be` | `git checkout 8d7b4be` |
 | b: creatures, genetics, reproduction | `5201d4e` | `git checkout 5201d4e` |
+| c: selection and species | `d66999f` | `git checkout d66999f` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
@@ -152,6 +153,12 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - Several cold-adapted lineages split off near mountains and coasts. One lineage moved into desert and another into a lake.
   - Extinctions and new-biome establishment were logged.
   - Many splits were tiny (12–16 animals) and short-lived, so the rule was tightened to at least 25 members per side and a gap of at least 1.3.
+
+- **Speed after milestone (c)** (headless, measured alone): about 850 ticks/s with about 2,250 creatures (roughly 45x), and 370 ticks/s with about 5,500. That's about 15 % slower than (b), because of the temperature system.
+- **Normal world, seed 1, 150 days, final rules:**
+  - Four cold-adapted species split off between days 65 and 124 (26–51 animals each).
+  - Three of them went extinct and four species are alive at day 150. All the splits are cold-adapted.
+  - One became established in shallow coast, another in temperate forest.
 
 ## Next: milestone (d), full ecology and predation
 1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
