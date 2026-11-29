@@ -220,9 +220,10 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     }
     // could I catch o? Well-camouflaged prey are only seen when close.
     if (hunting) {
-      const seen = R * spottedAt(s, w, o);
-      if (d > seen) continue;
-      const v = (((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * attackOdds(s, slot, o) * Math.min(1, s.body[o] / 40)) / (1 + d / R);
+      const visibility = spottedAt(s, w, o);
+      if (d > R * visibility) continue;
+      // like real predators, hunters lock onto the most conspicuous animal they can see
+      const v = ((((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * attackOdds(s, slot, o) * Math.min(1, s.body[o] / 40)) / (1 + d / R)) * visibility;
       if (v > preyValue) {
         preyValue = v;
         prey = o;

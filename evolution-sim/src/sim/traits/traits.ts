@@ -122,7 +122,7 @@ export const TRAITS: TraitDef[] = [
     key: 'saturation', label: 'Colour strength', unit: '', category: 'colour', digits: 2,
     genes: [{ gene: 'sat1', weight: 1 }, { gene: 'pigment', weight: 0.5 }],
     min: 0.1, max: 0.9, founder: 0.4,
-    upkeep: (v, c) => 0.05 * v * Math.pow(c.mass, 0.75),
+    upkeep: (v, c) => 0.02 * v * Math.pow(c.mass, 0.75),
     tradeoff: 'Strong colour can match vivid surroundings better, but pigment costs energy to make.',
   },
   {
