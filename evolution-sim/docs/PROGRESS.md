@@ -13,6 +13,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | a: terrain + biomes + plants | `8d7b4be` | `git checkout 8d7b4be` |
 | b: creatures, genetics, reproduction | `5201d4e` | `git checkout 5201d4e` |
 | c: selection and species | `d66999f` | `git checkout d66999f` |
+| d: full ecology and predation | `420fba1` | `git checkout 420fba1` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
@@ -218,24 +219,31 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
    - The test now asserts camouflage (strictly, every seed) and reports armour and speed.
    - **Known issue / departure from spec:** predation does not make prey faster or more armoured in this model. Candidate fix for later: a chase model with hunter stamina, so fast prey outlast hunters.
 
-## Next: milestone (d), remaining work (after the owner's decisions)
-1. Add diet (plant ↔ meat) to the registry with digestive efficiency curves (e_p = 0.6·(1−d)^1.4 and e_m = 0.85·d^1.4).
-2. Corpses: deaths become corpses that can be eaten and that decay into soil nutrients. Plant growth gets a soil factor. The ledger gets corpse and decay flows.
-3. Add the remaining ecology traits:
-   - aggression
-   - defence/toxicity
-   - sociality (herding, dilution, shared vigilance)
-4. Behaviour:
-   - fear need and Flee action
-   - Hunt and Scavenge actions
-   - Herd action
-   - contests over food and mates
-5. Camouflage: colour vs the local biome palette (OKLab) reduces how far predators see prey. Pigment cost switches on now (see the change log).
-6. Tests:
-   - **camouflage evolution** (light vs dark palettes with predators vs a no-predator control)
-   - **predation evolution** (speed or defence rises with predators vs without)
-   - conservation with predators
-7. Watch for risk #1: does carnivory emerge from plant-eaters via scavenging in practical time? If not, report to the owner.
+## Measured at the end of milestone (d)
+- `npm run check`: **all 18 checks pass**. It takes about an hour, mostly the 60-day predation test.
+- Thermal test: hot minus cold preferred temperature = 6.4 / 8.4 / 8.0 °C. Chance alone gives 2.3 / 0.6 / 0.1 °C.
+- Predation test, colour match with vs without predators: 0.63 vs 0.54, 0.56 vs 0.50, 0.65 vs 0.46.
+- Normal worlds (5 seeds, 40 days): the founding meat-eaters (arriving day 8) persisted in all 5, cycling between 43 and 216.
+- **Speed:** about 430–550 ticks/s with about 2,200 creatures, so roughly 21–28× for the simulation alone in this workspace. That's about half of milestone (c), because of neighbour checks for prey, threats, herds and alarm calls. Optimisation is planned for milestone (h).
+
+## Next: milestone (e), procedural creature meshes
+1. Part-based low-poly bodies, one instanced mesh per part: body, head, legs ×4, tail, snout/jaw, fins, spikes, fur tufts, eyes.
+2. Part sizes and placement come from genes:
+
+   | Body feature | Driven by |
+   |---|---|
+   | Body proportions | size, speed |
+   | Legs | speed, swimming |
+   | Fins and tail fluke | swimming |
+   | Spikes | armour/toxins |
+   | Fur tufts | insulation |
+   | Pointed snout and jaw | diet |
+   | Head and eye size | sensory range |
+   | Colour | colour genes |
+
+3. LOD: distant creatures become a single blob. Procedural walk and swim animation.
+4. Related species should look related; check this visually with screenshots of several species.
+5. Keep about 12 draw calls in total, and measure the JavaScript cost per frame.
 
 ## Known issues / notes
 - Wetlands are a thin strip on most maps (about 1–3 % of the map). That's acceptable, but they might deserve more room once wetland creatures matter.
@@ -248,7 +256,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 - In the test browser, frame rate is software-rendered (about 3 fps) and says nothing about real hardware. The owner reports their laptop runs fine at 100x.
 
 ## Where to resume
-Start milestone (d) at step 1 above. Read `docs/ARCHITECTURE.md` §6.3 (energy, corpses), §6.6 (behaviour), §6.7 (predation) and the change log first. Keep the evolution-test pattern: `tests/helpers/worlds.ts`, with a treatment vs control over several seeds.
+Start milestone (e) at step 1 above. Read `docs/ARCHITECTURE.md` §6.11 (rendering) first. The current simple creature renderer is in `src/render/creatures.ts`. The render buffer layout is in `Simulation.renderBuffer` and `protocol.ts` (RENDER_STRIDE): add the visual genes there.
 
 Key files:
 - `src/sim/traits/traits.ts` (registry)
