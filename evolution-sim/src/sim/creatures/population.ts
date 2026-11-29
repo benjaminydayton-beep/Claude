@@ -363,7 +363,7 @@ export class Population {
     }
     const p = (attackOdds(s, a, b) * (0.4 + 0.6 / Math.sqrt(1 + herd))) / (1 + 0.5 * rivals);
     const defense = s.traits[b * TRAIT_COUNT + DEFENSE];
-    s.health[a] -= 0.3 * defense * defense;
+    s.health[a] -= 0.5 * defense; // spines and toxins hurt the attacker
     s.attackedAgo[b] = 1;
     if (this.mortalityRng.next() < p) {
       s.health[b] -= 0.45 + 0.3 * Math.max(0, s.attack[a] - s.resist[b]);

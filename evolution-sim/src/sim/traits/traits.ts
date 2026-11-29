@@ -147,8 +147,8 @@ export const TRAITS: TraitDef[] = [
   {
     key: 'defense', label: 'Armour / toxins', unit: '', category: 'body', digits: 2,
     genes: [{ gene: 'def1', weight: 1 }, { gene: 'def2', weight: 1 }],
-    min: 0, max: 1, founder: 0.1,
-    upkeep: (v, c) => 0.05 * v * c.mass,
+    min: 0, max: 1, founder: 0.2,
+    upkeep: (v, c) => 0.06 * v * c.mass,
     tradeoff: 'Attacks fail more often and attackers get hurt, but armour and toxins are costly to grow and armour slows it down.',
   },
   {

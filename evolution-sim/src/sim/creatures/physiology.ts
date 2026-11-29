@@ -133,7 +133,7 @@ export function refreshBody(s: CreatureStore, slot: number, force = false): void
   const tb = slot * TRAIT_COUNT;
   const mm = Math.pow(Math.max(0.05, m), 0.7);
   s.attack[slot] = mm * (0.3 + s.traits[tb + AGGRESSION]) * (0.4 + s.traits[tb + DIET]);
-  s.resist[slot] = mm * (0.3 + 0.8 * s.traits[tb + DEFENSE]);
+  s.resist[slot] = mm * (0.3 + 1.5 * s.traits[tb + DEFENSE]);
   if (force) {
     // fixed for life: digestion and colour
     const d = s.traits[tb + DIET];
