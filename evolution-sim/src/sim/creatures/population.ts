@@ -26,6 +26,8 @@ const ATTACK_COST = 0.5;
 /** Herd dilution: other members of the prey's species within this many metres share the risk. */
 const DILUTION_RADIUS = 4;
 const NEAR_PREY = new Int32Array(128);
+/** Hunters of the same species within this many metres interfere with each other's attacks. */
+const INTERFERENCE_RADIUS = 6;
 import { decide, move, isWilling, sunFactor, attackOdds, DECIDE_EVERY, ATTACK_MEMORY_TICKS, type BehaviorContext } from '../behavior/behavior';
 import type { Corpses } from '../ecology/corpses';
 import { DEATH_CAUSES } from './store';
@@ -334,8 +336,9 @@ export class Population {
   }
 
   /**
-   * Attacker a strikes prey b. Success depends on attack vs resistance, and is diluted when b is
-   * surrounded by its own kind (each one is less likely to be the one caught). Armoured or toxic
+   * Attacker a strikes prey b. Success depends on attack vs resistance, is diluted when b is
+   * surrounded by its own kind (each one is less likely to be the one caught), and drops when other
+   * hunters of a's species are close by (they compete for the same prey and scare it off). Armoured or toxic
    * prey hurt the attacker whether or not the attack succeeds. Damage only: a prey that dies
    * becomes a corpse in its own update, which the attacker can then eat.
    */
@@ -351,7 +354,14 @@ export class Population {
         if (dx * dx + dy * dy <= DILUTION_RADIUS * DILUTION_RADIUS) herd++;
       }
     }
-    const p = attackOdds(s, a, b) * (0.4 + 0.6 / Math.sqrt(1 + herd));
+    // interference: other hunters of the attacker's own species nearby get in the way
+    let rivals = 0;
+    const m = this.hash.query(s.x[a], s.y[a], INTERFERENCE_RADIUS, NEAR_PREY);
+    for (let k = 0; k < m; k++) {
+      const o = NEAR_PREY[k];
+      if (o !== a && s.alive[o] && s.species[o] === s.species[a] && s.action[o] === Action.Hunt) rivals++;
+    }
+    const p = (attackOdds(s, a, b) * (0.4 + 0.6 / Math.sqrt(1 + herd))) / (1 + 0.5 * rivals);
     const defense = s.traits[b * TRAIT_COUNT + DEFENSE];
     s.health[a] -= 0.3 * defense * defense;
     s.attackedAgo[b] = 1;
