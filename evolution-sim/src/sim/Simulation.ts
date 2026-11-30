@@ -483,7 +483,7 @@ export class Simulation {
     h.array(this.world.elevation).array(this.world.seasonTemp).array(this.world.moisture).array(this.world.biome);
     h.array(this.world.lake).array(this.world.baseTemp).array(this.world.tempOffset).array(this.world.moistOffset);
     h.array(this.plants.biomass).array(this.plants.capacity).array(this.plants.soil);
-    h.array(this.corpses.energy).array(this.corpses.x).array(this.corpses.y);
+    h.array(this.corpses.energy).array(this.corpses.x).array(this.corpses.y).array(this.corpses.age).array(this.corpses.fromKill);
     for (const a of this.population.store.arrays()) h.array(a);
     h.number(this.species.records.length).number(this.species.log.length);
     for (const r of this.species.records) h.number(r.population).array(r.centroid);

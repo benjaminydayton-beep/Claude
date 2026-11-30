@@ -178,7 +178,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       const cdx = ctx.corpses.x[corpse] - x;
       const cdy = ctx.corpses.y[corpse] - y;
       const cd = Math.sqrt(cdx * cdx + cdy * cdy);
-      corpseValue = (((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * Math.min(1, ctx.corpses.energy[corpse] / 20)) / (1 + cd / R);
+      corpseValue = (((effMeat * ctx.corpses.digestibility(corpse) * MEAT_BITE) / PLANT_EFF_MAX) * Math.min(1, ctx.corpses.energy[corpse] / 20)) / (1 + cd / R);
     }
   }
 

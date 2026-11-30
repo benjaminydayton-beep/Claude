@@ -13,6 +13,12 @@ import { DT } from '../core/clock';
 export const DECAY_RATE = 0.01;
 /** Soil nutrient units added per eu of corpse energy that rots into the ground. */
 export const NUTRIENT_PER_EU = 0.0036;
+/**
+ * Carrion quality. Meat is fully nourishing when fresh and gets harder to digest as it ages:
+ * digestibility = exp(−age / CARRION_FRESH_SECONDS). Energy eaten but not absorbed is booked as
+ * digestion loss. This makes a fresh kill worth far more to a meat-eater than old remains.
+ */
+export const CARRION_FRESH_SECONDS = 1e9;
 /** Corpses smaller than this (eu) vanish (booked as decay). */
 const MIN_CORPSE = 0.5;
 
@@ -22,6 +28,9 @@ export class Corpses {
   y: Float32Array;
   energy: Float64Array;
   alive: Uint8Array;
+  /** Ticks since death, and whether a predator made the kill. */
+  age: Uint32Array;
+  fromKill: Uint8Array;
   count = 0;
   end = 0;
   private free: number[] = [];
@@ -38,13 +47,15 @@ export class Corpses {
     this.y = new Float32Array(capacity);
     this.energy = new Float64Array(capacity);
     this.alive = new Uint8Array(capacity);
+    this.age = new Uint32Array(capacity);
+    this.fromKill = new Uint8Array(capacity);
     this.next = new Int32Array(capacity);
     this.cellOf = new Int32Array(capacity);
     this.head = new Int32Array(world.cells).fill(-1);
   }
 
   /** Add a corpse. If the pool is full, the energy rots at once instead (booked as decay). */
-  add(x: number, y: number, e: number, ledger: EnergyLedger, plants: Plants): void {
+  add(x: number, y: number, e: number, ledger: EnergyLedger, plants: Plants, fromKill = false): void {
     if (e <= 0) return;
     let i: number;
     if (this.free.length) i = this.free.pop()!;
@@ -57,6 +68,8 @@ export class Corpses {
     this.y[i] = y;
     this.energy[i] = e;
     this.alive[i] = 1;
+    this.age[i] = 0;
+    this.fromKill[i] = fromKill ? 1 : 0;
     this.count++;
   }
 
@@ -70,6 +83,11 @@ export class Corpses {
     this.energy[i] = 0;
     this.count--;
     this.free.push(i);
+  }
+
+  /** Fraction of corpse i's energy a meat-eater can still absorb (1 when fresh). */
+  digestibility(i: number): number {
+    return Math.exp((-this.age[i] * DT) / CARRION_FRESH_SECONDS);
   }
 
   /** Take up to `amount` eu from corpse i. Returns what was taken. */
@@ -90,6 +108,7 @@ export class Corpses {
       const d = this.energy[i] < MIN_CORPSE ? this.energy[i] : this.energy[i] * DECAY_RATE * DT;
       this.energy[i] -= d;
       heat += d;
+      if (this.age[i] < 4e9) this.age[i]++;
       plants.soil[c] += d * NUTRIENT_PER_EU;
       if (this.energy[i] <= 0) {
         this.remove(i);

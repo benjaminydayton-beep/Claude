@@ -100,6 +100,9 @@ export interface PopulationCounters {
   inviable: number;
   attacks: number;
   successfulAttacks: number;
+  /** Meat energy absorbed from animals that predators killed, and from other carcasses (eu). */
+  meatFromKills: number;
+  meatFromCarrion: number;
 }
 
 /**
@@ -109,7 +112,7 @@ export interface PopulationCounters {
 export class Population {
   readonly store = new CreatureStore();
   readonly hash: SpatialHash;
-  readonly counters: PopulationCounters = { births: 0, deaths: new Array(DEATH_CAUSES).fill(0), mutations: 0, inviable: 0, attacks: 0, successfulAttacks: 0 };
+  readonly counters: PopulationCounters = { births: 0, deaths: new Array(DEATH_CAUSES).fill(0), mutations: 0, inviable: 0, attacks: 0, successfulAttacks: 0, meatFromKills: 0, meatFromCarrion: 0 };
   private ctx: BehaviorContext;
   private geneticsRng: Rng;
   private mortalityRng: Rng;
@@ -262,10 +265,13 @@ export class Population {
           const dy = corpses.y[c] - s.y[i];
           if (dx * dx + dy * dy < 1.2) {
             const room = maxReserve(s, i) - s.energy[i];
-            const eff = s.effMeat[i];
+            // old carrion is harder to digest than a fresh kill
+            const eff = s.effMeat[i] * corpses.digestibility(c);
             const bite = corpses.take(c, Math.min(s.biteRate[i] * MEAT_BITE * DT, room / Math.max(0.01, eff)));
             s.energy[i] += bite * eff;
             digestion += bite * (1 - eff);
+            if (corpses.fromKill[c]) this.counters.meatFromKills += bite * eff;
+            else this.counters.meatFromCarrion += bite * eff;
             s.hydration[i] = Math.min(1, s.hydration[i] + bite * 0.003);
             s.moving[i] = 0;
             s.moveCost[i] = 0;
@@ -367,7 +373,7 @@ export class Population {
         this.counters.deaths[cause]++;
         this.recordDeath(s.species[i], cause);
         // the body becomes a corpse: food for scavengers, then soil
-        this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants);
+        this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants, killed);
         s.energy[i] = 0;
         s.body[i] = 0;
         s.alive[i] = 0;
