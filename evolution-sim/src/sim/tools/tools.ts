@@ -24,6 +24,9 @@ const CRATER_DEPTH = 0.32;
 export const PLAGUE_SEED = 6;
 const PLAGUE_SEARCH = 12;
 const MAX_SPAWN = 60;
+/** With no plant-eaters nearby, newcomers prefer the local average temperature plus this (their own
+ *  body warmth makes them feel a few degrees warmer than the air). */
+const LOCAL_COMFORT_OFFSET = 4;
 /** Added plant-eaters: low genetic variation (half that of the world's first animals). */
 export const PLAYER_GROUP_VARIATION = 0.5;
 
@@ -257,29 +260,38 @@ function onLand(sim: Simulation, x: number, y: number): boolean {
 function spawn(sim: Simulation, x: number, y: number, count: number, ownLook: boolean): CommandResult {
   if (!onLand(sim, x, y)) return { ok: false, message: 'Pick a spot on land (not water or mountains).' };
   const n = Math.max(1, Math.min(MAX_SPAWN, Math.round(count)));
-  let template: Float32Array | undefined;
-  if (ownLook) {
-    // a colour clearly unlike the nearest living species: opposite hue, opposite lightness
-    let near: { hue: number; light: number } | null = null;
-    let best = Infinity;
-    for (const r of sim.species.living()) {
-      const d = Math.hypot(r.x - x, r.y - y);
-      if (d < best) {
-        best = d;
-        near = { hue: r.traitMeans[T.hue], light: r.traitMeans[T.lightness] };
-      }
+  // Newcomers come from somewhere with a similar climate: their preferred temperature and insulation
+  // match the plant-eaters already living nearby (or, with none near, the local climate). Everything
+  // else is the simple starting template. Without this they start at the original 15 °C and soon
+  // lose out to locals that have adapted; tests showed their young starving within days.
+  const targets: Record<string, number> = {};
+  let near: { hue: number; light: number; opt: number; ins: number } | null = null;
+  let best = 60;
+  for (const r of sim.species.living()) {
+    if (r.traitMeans[T.diet] > 0.5) continue;
+    const d = Math.hypot(r.x - x, r.y - y);
+    if (d < best) {
+      best = d;
+      near = { hue: r.traitMeans[T.hue], light: r.traitMeans[T.lightness], opt: r.traitMeans[T.thermalOpt], ins: r.traitMeans[T.insulation] };
     }
-    const hue = (((near ? near.hue : 30) + 120 + sim.toolsRng.next() * 120) % 360 + 360) % 360;
-    const lightness = near && near.light > 0.45 ? 0.22 + 0.08 * sim.toolsRng.next() : 0.68 + 0.08 * sim.toolsRng.next();
-    template = templateFor({ hue, lightness, saturation: 0.55 + 0.2 * sim.toolsRng.next() });
   }
+  const c = sim.world.cellIndex(x, y);
+  targets.thermalOpt = near ? near.opt : Math.max(-15, Math.min(35, sim.world.climateTemp(c, sim.climate) + LOCAL_COMFORT_OFFSET));
+  if (near) targets.insulation = near.ins;
+  if (ownLook) {
+    // a colour clearly unlike the locals: opposite hue, opposite lightness
+    targets.hue = (((near ? near.hue : 30) + 120 + sim.toolsRng.next() * 120) % 360 + 360) % 360;
+    targets.lightness = near && near.light > 0.45 ? 0.22 + 0.08 * sim.toolsRng.next() : 0.68 + 0.08 * sim.toolsRng.next();
+    targets.saturation = 0.55 + 0.2 * sim.toolsRng.next();
+  }
+  const template = templateFor(targets);
   const id = sim.species.newRoot(sim.tick, x, y, 'You introduced a new group of plant-eaters:');
   sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, template, undefined, true, PLAYER_GROUP_VARIATION);
   return {
     ok: true,
     message: ownLook
       ? `You added ${n} plant-eaters in the ${place(sim, x, y)}, with their own colouring: choosy animals will not mix with the species already there, so they compete as a separate species.`
-      : `You added ${n} plant-eaters (the simple starting template) in the ${place(sim, x, y)}. If they look like the animals already there they will interbreed and may be absorbed into that species.`,
+      : `You added ${n} plant-eaters in the ${place(sim, x, y)}. They look like the animals already there, so they will interbreed and may be absorbed into that species.`,
   };
 }
 
