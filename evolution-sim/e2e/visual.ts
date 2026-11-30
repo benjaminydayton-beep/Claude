@@ -521,7 +521,9 @@ export async function runVisual(): Promise<VisualReport> {
     await page.keyboard.press('Escape');
 
     // ---- performance with about 5,000 creatures ----
-    await page.evaluate(() => window.__evo.setSpeed(1, false));
+    // the world is paused while they are added and measured (drawing still runs): in this slow test
+    // browser adding them takes minutes, longer than an animal lives
+    await page.evaluate(() => window.__evo.setSpeed(1, true));
     const spots: { x: number; z: number }[] = await page.evaluate(() => window.__evo.landSpots(120));
     for (let k = 0; k < spots.length; k++) {
       const n: number = await page.evaluate(() => window.__evo.creatureCount());
@@ -529,7 +531,6 @@ export async function runVisual(): Promise<VisualReport> {
       await page.evaluate((c: unknown) => window.__evo.sendCommand(c as never), { kind: 'spawn', x: spots[k].x, y: spots[k].z, count: 60 });
       await page.waitForTimeout(150);
     }
-    // measure soon after: a crowd this dense starves within seconds
     await page.waitForTimeout(2000);
     report.creatureFrame5k = await page.evaluate(() => window.__evo.creatureMs());
     check('About 5,000 creatures can be shown', (report.creatureFrame5k?.creatures ?? 0) >= 4000, `${report.creatureFrame5k?.creatures} creatures drawn, ${report.creatureFrame5k?.ms.toFixed(1)} ms of JavaScript per frame for their bodies`);
