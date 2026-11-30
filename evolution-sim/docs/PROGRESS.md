@@ -327,6 +327,24 @@ Owner's choices: challenges as the engagement feature; a designer with a point b
 - **Challenges** (`src/ui/challenges.ts`): 9 goals computed from the species reports (each species now reports where it came from and how many biomes it is established in). They are display-only and never change the world. They count again from zero for a new or loaded world.
 - **Tests:** a designed release (traits applied, name, origin, clamping, refused in water); browser checks for the budget blocking a release, releasing a design on the map, and the challenges list.
 
+## Predators living by hunting (owner's request, 2026-11-30): attempted, not achieved
+Goal: predators get most of their food from hunting instead of carcasses. Each change was measured on 3 worlds × 40 days, against worlds without predators.
+
+**Measured at the start:** only 4–11 % of predators' meat came from their own kills.
+
+**Kept (they help or are neutral; predators survive in every test world):**
+- Spines and toxins hurt an attacker only when its bite lands (before, every missed lunge cost it 0.1 health, which made hunting nearly suicidal). Kills rose to 995–1,397 per world.
+- The hunter that makes a kill starts eating it at once.
+- **Parental care**, a new heritable trait: a parent within 3 m shares food with its own young until they are grown, and the young follow it. It starts at 0.3 for everyone and 0.7 for the arriving predators; predators keep it near 0.66, plant-eaters near 0.3.
+- Carcasses record their age and whether they came from a kill; meat eaten is counted by source. A carrion-staleness rule exists (`CARRION_FRESH_SECONDS`) but is switched off.
+
+**Tried and removed (each made predators die out):**
+- Carcasses going stale after 10, 30 or 60 s: predators extinct in all test worlds, with and without each change below.
+- Chase commitment (a hunter keeps after the same prey): adults hunted far better (19 % of their time instead of 7 %, chases 7.6 s instead of 1.9 s, 81 % reaching the prey), but predators boomed and then their young starved (young predators are small and weak hunters): extinct in all 9 test worlds, and in 2 of 3 even with parental care.
+- Judging a hunt by whole-chase success: no effect.
+
+**Why it fails:** an adult predator (1.4 kg) burns about 1.3 eu/s, about one whole prey (≈70 eu) per day, so it needs roughly one kill a day; without commitment they manage about 0.5, and with commitment the population overshoots and crashes. Making predators live by hunting probably needs a different balance of body costs and prey energy, which would change the whole ecosystem. That is a larger redesign than this round.
+
 ## What is not done, or differs from the spec (all milestones)
 - **Predation and evolution:** under predation only camouflage evolves reliably. Armour shows no reliable response and prey tend to get slower. The test asserts camouflage only; armour and speed are measured and reported (decided with the owner in milestone d).
 - **Predators are seeded:** worlds start with a small group of simple meat-eaters (owner's decision); carnivory did not evolve from plant-eaters alone in practical time.

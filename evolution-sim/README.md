@@ -136,6 +136,7 @@ bench/  e2e/  scripts/check.ts
   - keen senses → a bigger head
 
   Because these change smoothly with the genes, related species look related. Far-away creatures are drawn as simple blobs to stay fast.
+- **Parental care.** A heritable trait: parents share food with their own young until they are grown, and the young stay close. It costs the parent the energy it gives away.
 - **Mate choice.** Animals only mate with partners that look similar enough: colour, body size, and hunter or grazer build. How picky they are is their own heritable trait, "Mate choosiness". Being choosy costs mating opportunities, above all when their own kind is rare. This keeps hunters from breeding with their prey, and lets groups that come to look different stop interbreeding.
 - **Species.**
   - Every 15 sim-seconds, each species is checked for a split, in two ways.
