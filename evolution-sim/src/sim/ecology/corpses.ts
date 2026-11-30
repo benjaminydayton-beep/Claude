@@ -10,7 +10,7 @@ import { DT } from '../core/clock';
  * making plants in that cell grow faster. Soil fertility is a nutrient level, not stored energy,
  * so ALL rotted energy is booked as lost; the nutrients only change how fast sunlight is captured.
  */
-export const DECAY_RATE = 0.03;
+export const DECAY_RATE = 0.01;
 /** Soil nutrient units added per eu of corpse energy that rots into the ground. */
 export const NUTRIENT_PER_EU = 0.0036;
 /** Corpses smaller than this (eu) vanish (booked as decay). */
