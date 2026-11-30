@@ -55,7 +55,7 @@ const PREDATOR_GROUP = 4;
 /** Day on which the world's founding meat-eaters arrive. */
 export const PREDATOR_ARRIVAL_DAY = 8;
 /** The simple meat-eater template for founding predators (all other traits = base template). */
-export const PREDATOR_TEMPLATE = { diet: 0.85, aggression: 0.5, size: 1.4, speed: 1.15 };
+export const PREDATOR_TEMPLATE = { diet: 0.85, aggression: 0.5, size: 1.4, speed: 1.15, care: 0.7 };
 
 /**
  * The simulation. Pure TypeScript: no DOM, no Three.js, no wall-clock time, no Math.random.

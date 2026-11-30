@@ -55,6 +55,9 @@ const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7, 0.7, 1.1, 1, 0.55];
 const COMFORT_DIRS = 6;
 /** Mates are found by calls and scent, which carry further than sight. */
 export const MATE_CALL_RANGE = 2.5;
+/** Extra score for carrying on with a chase already under way. */
+export const CHASE_COMMIT = 0.35;
+const CARE_T = T.care;
 /** Fraction of a full energy reserve a creature needs before it will breed. */
 export const BREED_RESERVE = 0.4;
 /** Only creatures that absorb at least this much of meat bother with carcasses... */
@@ -240,6 +243,21 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       }
     }
   }
+  // a hunter already chasing an animal stays on that one while it is alive and in sight (switching
+  // targets or breaking off every quarter-second would waste every chase)
+  let chasing = false;
+  if (hunting && s.action[slot] === Action.Hunt) {
+    const t = s.target[slot];
+    if (t >= 0 && t !== slot && s.alive[t]) {
+      const dx = s.x[t] - x;
+      const dy = s.y[t] - y;
+      if (dx * dx + dy * dy <= R * R) {
+        chasing = true;
+        prey = t;
+        preyValue = Math.max(preyValue, 0.3);
+      }
+    }
+  }
   // herd-mates' alarm spreads fear, more so in social animals
   fear = Math.max(fear, alarm * (0.4 + 0.5 * sociality));
   s.fear[slot] = fear;
@@ -309,7 +327,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   sc[o + Action.Rest] = 0.15;
   sc[o + Action.Graze] = hungerDrive * (effPlant / PLANT_EFF_MAX) * (0.3 + 0.7 * Math.min(1, grazeValue));
   sc[o + Action.Scavenge] = corpse >= 0 ? hungerDrive * Math.min(1.3, corpseValue) : 0;
-  sc[o + Action.Hunt] = prey >= 0 ? hungerDrive * Math.min(1.3, preyValue) * (0.6 + 0.4 * aggression) : 0;
+  sc[o + Action.Hunt] = prey >= 0 ? hungerDrive * Math.min(1.3, preyValue) * (0.6 + 0.4 * aggression) + (chasing ? CHASE_COMMIT : 0) : 0;
   sc[o + Action.Drink] = (wt / wsum) * Math.pow(thirst, 1.2) * 4 * waterKnown;
   sc[o + Action.SeekMate] = willing ? (wm / wsum) * 2.2 * (mate >= 0 ? 1 : 0.5) : 0;
   sc[o + Action.Explore] = (we / wsum) * bored;
@@ -322,6 +340,18 @@ export function decide(ctx: BehaviorContext, slot: number): void {
     herdDist = Math.hypot(herdX - x, herdY - y);
   }
   sc[o + Action.Herd] = herdN > 0 ? sociality * 0.8 * Math.min(1, herdDist / (0.4 * R)) : 0;
+  // young of a caring parent stay close to it (that is how they get fed)
+  const carer = s.carer[slot];
+  let followCarer = false;
+  if (carer >= 0 && s.alive[carer] && s.id[carer] === s.carerId[slot] && !isMature(s, slot)) {
+    const care = s.traits[carer * TRAIT_COUNT + CARE_T];
+    const cd = Math.hypot(s.x[carer] - x, s.y[carer] - y);
+    const v = care * 1.2 * Math.min(1, cd / 4);
+    if (cd <= 2 * R && v > sc[o + Action.Herd]) {
+      sc[o + Action.Herd] = v;
+      followCarer = true;
+    }
+  }
   const cur = s.action[slot];
   let bestA = Action.Rest;
   let bestS = -1;
@@ -370,8 +400,8 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       break;
     }
     case Action.Herd:
-      s.tx[slot] = herdX;
-      s.ty[slot] = herdY;
+      s.tx[slot] = followCarer ? s.x[carer] : herdX;
+      s.ty[slot] = followCarer ? s.y[carer] : herdY;
       break;
     case Action.Drink:
       if (waterCell >= 0) setCellTarget(s, w, slot, waterCell, rng);

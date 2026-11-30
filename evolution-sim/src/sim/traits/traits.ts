@@ -164,6 +164,12 @@ export const TRAITS: TraitDef[] = [
     tradeoff: 'Choosy animals only mate with partners that look like them (colour, size, hunter or grazer build), so their young are less often poorly-suited mixes. But they turn down partners and may breed less, above all when their own kind is rare.',
   },
   {
+    key: 'care', label: 'Parental care', unit: '', category: 'reproduction', digits: 2,
+    genes: [{ gene: 'care1', weight: 1 }, { gene: 'care2', weight: 1 }],
+    min: 0, max: 1, founder: 0.3,
+    tradeoff: 'Parents share food with their own young until they are grown, so more young survive, but the parent gives that energy away and its young stay close to it.',
+  },
+  {
     key: 'wHunger', label: 'Drive: hunger', unit: '', category: 'behaviour', digits: 2,
     genes: [{ gene: 'wHunger', weight: 1 }],
     min: 0, max: 1, founder: 0.5,

@@ -108,6 +108,9 @@ const FIELDS = {
   fear: [Float32Array, 1],
   /** Slot of the last attacker whose bite landed on it, or -1. */
   hitBy: [Int32Array, 1],
+  /** The parent that cares for it while young: slot, and that parent's id (to check the slot is still it). */
+  carer: [Int32Array, 1],
+  carerId: [Uint32Array, 1],
   /** Plague: ticks of infection left (0 = not infected), and ticks of immunity left afterwards. */
   infected: [Uint16Array, 1],
   immune: [Uint16Array, 1],
@@ -168,6 +171,8 @@ export class CreatureStore {
   attackedAgo!: Uint16Array;
   fear!: Float32Array;
   hitBy!: Int32Array;
+  carer!: Int32Array;
+  carerId!: Uint32Array;
   infected!: Uint16Array;
   immune!: Uint16Array;
   genome!: Float32Array;
@@ -210,6 +215,7 @@ export class CreatureStore {
     this.waterMemory[slot] = -1;
     this.corpse[slot] = -1;
     this.hitBy[slot] = -1;
+    this.carer[slot] = -1;
     this.count++;
     return slot;
   }

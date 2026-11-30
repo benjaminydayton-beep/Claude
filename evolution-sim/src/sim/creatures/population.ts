@@ -71,6 +71,16 @@ export const PLAGUE_MIN_TICKS = 500;
 export const PLAGUE_MAX_TICKS = 900;
 export const PLAGUE_IMMUNITY_TICKS = 4 * DAY_TICKS;
 const NEAR_SICK = new Int32Array(64);
+/**
+ * Parental care: a parent within PROVISION_RANGE metres passes food to its own young (until they are
+ * grown) at up to care × PROVISION_RATE eu/s, keeping at least PARENT_KEEP of its own reserve.
+ * PROVISION_EFF of it reaches the young; the rest is lost (booked as digestion loss).
+ */
+const PROVISION_RANGE = 3;
+const PROVISION_RATE = 0.6;
+const PARENT_KEEP = 0.4;
+const PROVISION_EFF = 0.9;
+const CARE = T.care;
 
 interface PendingBirth {
   a: number;
@@ -308,6 +318,25 @@ export class Population {
         s.stress[i] = st;
         s.stressCost[i] = st > 0 ? STRESS_COST * st * Math.pow(Math.max(0.05, currentMass(s, i)), 0.75) : 0;
       }
+      // ---- parental care: a caring parent close by shares food with its young until they are grown ----
+      if (scheduled) {
+        const k = s.carer[i];
+        if (k >= 0 && s.alive[k] && s.id[k] === s.carerId[i] && !P.isMature(s, i)) {
+          const care = s.traits[k * TRAIT_COUNT + CARE];
+          const dx = s.x[k] - s.x[i];
+          const dy = s.y[k] - s.y[i];
+          if (care > 0.01 && dx * dx + dy * dy < PROVISION_RANGE * PROVISION_RANGE) {
+            const spare = s.energy[k] - PARENT_KEEP * maxReserve(s, k);
+            const need = 0.9 * maxReserve(s, i) - s.energy[i];
+            const give = Math.min(spare, need / PROVISION_EFF, care * PROVISION_RATE * DECIDE_EVERY * DT);
+            if (give > 0) {
+              s.energy[k] -= give;
+              s.energy[i] += give * PROVISION_EFF;
+              digestion += give * (1 - PROVISION_EFF);
+            }
+          }
+        }
+      }
       const stress = s.stress[i];
       const cost = (s.upkeepRate[i] + s.moveCost[i] + s.stressCost[i]) * DT;
       metabolism += cost;
@@ -536,6 +565,8 @@ export class Population {
       s.birthTick[child] = tick;
       s.generation[child] = Math.max(s.generation[p.a], s.generation[p.b]) + 1;
       s.parentA[child] = s.id[p.a];
+      s.carer[child] = p.a;
+      s.carerId[child] = s.id[p.a];
       s.parentB[child] = s.id[p.b];
       s.action[child] = Action.Rest;
       // a child belongs to its parents' species; if they differ, to the one it is genetically closer to
