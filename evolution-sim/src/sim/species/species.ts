@@ -17,7 +17,7 @@ import { mutuallyAcceptable, COLOUR_SCALE, SIZE_SCALE, DIET_SCALE } from '../cre
  * Species never merge back, so the record of species forms a proper family tree.
  */
 export const CHECK_INTERVAL = 300;
-export const SPLIT_DISTANCE = 1.3;
+export const SPLIT_DISTANCE = 0.9;
 export const MIN_MEMBERS = 25;
 /** Mate-choice split: fewer than this share of cross-group pairs accept each other... */
 export const MATING_SPLIT_ACCEPTANCE = 0.25;
