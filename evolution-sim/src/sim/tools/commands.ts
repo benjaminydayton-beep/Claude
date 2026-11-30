@@ -15,7 +15,10 @@ export type Command =
   | { kind: 'paintBiome'; biome: number; x: number; y: number; radius: number; stroke?: number }
   | { kind: 'climate'; globalTemp?: number; globalRain?: number; yearDays?: number }
   | { kind: 'event'; event: WorldEventKind; x?: number; y?: number }
-  | { kind: 'spawn'; x: number; y: number; count: number }
+  /** ownLook: give the newcomers a colour clearly unlike the animals living there, so the two do not
+   *  accept each other as mates and the newcomers stay a separate species (otherwise they are usually
+   *  absorbed into the local species by interbreeding). */
+  | { kind: 'spawn'; x: number; y: number; count: number; ownLook?: boolean }
   | { kind: 'invasive'; fromSpecies: number; x: number; y: number; count: number }
   | { kind: 'cull'; x: number; y: number; radius: number; stroke?: number }
   | { kind: 'food'; mode: 'add' | 'remove'; x: number; y: number; radius: number; stroke?: number };

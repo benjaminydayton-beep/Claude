@@ -58,4 +58,15 @@ describe('mate recognition', () => {
     sim.species.update(sim.population.store, sim.world, sim.tick);
     expect(sim.species.living().length).toBe(1);
   });
+
+  it('plant-eaters added with their own colouring do not accept the locals as mates (and vice versa)', () => {
+    const sim = new Simulation({ seed: 75, founders: 0, predatorFounders: 0 });
+    const locals = sim.spawn(120, 120, 60);
+    sim.species.update(sim.population.store, sim.world, sim.tick);
+    expect(sim.apply({ kind: 'spawn', x: 124, y: 120, count: 30, ownLook: true }).ok).toBe(true);
+    const newcomers = sim.species.records[sim.species.records.length - 1].id;
+    const s = sim.population.store;
+    expect(acceptanceRate(s, members(sim, locals), members(sim, newcomers))).toBeLessThan(0.1);
+    expect(acceptanceRate(s, members(sim, newcomers), members(sim, newcomers))).toBeGreaterThan(0.8);
+  });
 });

@@ -145,9 +145,10 @@ export class Population {
    * which the caller books (initial stock at world creation, or player-added later).
    * With `copyFrom` (slots of living creatures), each newcomer instead gets an exact copy of one of
    * their genomes (the invasive-species tool). `youngAdults` gives them ages of 15–30 % of their
-   * lifespan instead of a mix of all ages.
+   * lifespan instead of a mix of all ages. `variation` scales the genetic variation among new founders
+   * (player-added groups use less: the spec's "base template, low variation").
    */
-  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array, copyFrom?: number[], youngAdults = false): number {
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array, copyFrom?: number[], youngAdults = false, variation = 1): number {
     const s = this.store;
     const w = this.ctx.world;
     let energy = 0;
@@ -165,7 +166,7 @@ export class Population {
         const src = copyFrom[i % copyFrom.length];
         s.genome.copyWithin(slot * GENE_COUNT * 2, src * GENE_COUNT * 2, (src + 1) * GENE_COUNT * 2);
         express(s, slot);
-      } else makeFounder(s, slot, rng, template);
+      } else makeFounder(s, slot, rng, template, variation);
       s.x[slot] = Math.min(w.extent - 1, Math.max(1, px));
       s.y[slot] = Math.min(w.extent - 1, Math.max(1, py));
       s.heading[slot] = rng.next() * Math.PI * 2;

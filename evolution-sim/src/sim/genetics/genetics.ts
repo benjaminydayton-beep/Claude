@@ -97,12 +97,13 @@ export function makeChild(store: CreatureStore, a: number, b: number, child: num
 }
 
 /** Fill a founder genome: every allele = template value + small random variation. */
-export function makeFounder(store: CreatureStore, slot: number, rng: Rng, template?: Float32Array): void {
+export function makeFounder(store: CreatureStore, slot: number, rng: Rng, template?: Float32Array, variation = 1): void {
   const o = slot * GENE_COUNT * 2;
+  const sd = FOUNDER_SD * variation;
   for (let gi = 0; gi < GENE_COUNT; gi++) {
     const base = template ? template[gi] : 0;
-    store.genome[o + gi * 2] = base + FOUNDER_SD * rng.normal();
-    store.genome[o + gi * 2 + 1] = base + FOUNDER_SD * rng.normal();
+    store.genome[o + gi * 2] = base + sd * rng.normal();
+    store.genome[o + gi * 2 + 1] = base + sd * rng.normal();
   }
   express(store, slot);
 }

@@ -31,7 +31,7 @@ const TOOLS: ToolDef[] = [
   { id: 'addWater', group: 'land', label: '💧 Add water', drag: true, color: 0x5fb0ff, help: 'Sink the ground below sea level: a fresh-water lake (or sea, if it touches the ocean).' },
   { id: 'drain', group: 'land', label: '🏜 Drain water', drag: true, color: 0xc9a35f, help: 'Lift water just above sea level to make new land, such as a land bridge.' },
   { id: 'paint', group: 'biome', label: '🎨 Paint', drag: true, color: 0xffffff, help: 'Give the ground the climate of a biome, so it becomes that biome. Creatures really feel the new temperature and moisture.' },
-  { id: 'spawn', group: 'life', label: '🐾 Add plant-eaters', drag: false, color: 0xffffff, help: 'Click on land to add a group built from the simple starting template. It starts as a new species.' },
+  { id: 'spawn', group: 'life', label: '🐾 Add plant-eaters', drag: false, color: 0xffffff, help: 'Click on land to add a group built from the simple starting template, as a new species. With their own colouring they stay separate; without it they usually interbreed with the locals and are absorbed into their species.' },
   { id: 'invasive', group: 'life', label: '🧬 Invasive species', drag: false, color: 0xff9ad5, help: 'Click on land to place exact genetic copies of members of the chosen species.' },
   { id: 'cull', group: 'life', label: '✂ Cull', drag: true, color: 0xff6b6b, help: 'Remove every creature inside the circle. Their bodies are left for scavengers.' },
   { id: 'addFood', group: 'life', label: '🌱 Add food', drag: true, color: 0x7fd36b, help: 'Fill the plants inside the circle to their capacity.' },
@@ -80,6 +80,8 @@ export class ToolPanel {
   biome = 4;
   count = 20;
   invasiveSpecies = 0;
+  /** Add plant-eaters with their own colouring, so they stay a separate species. */
+  ownLook = true;
   private group: GroupId | null = null;
   private root: HTMLElement;
   private cb: ToolCallbacks;
@@ -182,7 +184,7 @@ export class ToolPanel {
       case 'paint':
         return { kind: 'paintBiome', biome: this.biome, x, y, radius: r, stroke };
       case 'spawn':
-        return { kind: 'spawn', x, y, count: this.count };
+        return { kind: 'spawn', x, y, count: this.count, ownLook: this.ownLook };
       case 'invasive':
         return this.invasiveSpecies ? { kind: 'invasive', fromSpecies: this.invasiveSpecies, x, y, count: this.count } : null;
       case 'cull':
@@ -218,6 +220,7 @@ export class ToolPanel {
     } else if (g === 'life') {
       body = `${toolButtons}
         <label class="small" id="invasive-row">Species to copy <select id="invasive-species"></select></label>
+        <label class="small" id="ownlook-row" title="Animals choose mates that look like them. Newcomers that look like the locals interbreed with them and are usually absorbed into the local species within days; with their own colouring they stay a separate species."><input type="checkbox" id="own-look" ${this.ownLook ? 'checked' : ''}> Give them their own colouring (so they stay a separate species)</label>
         ${count}${size}`;
     } else if (g === 'events') {
       body = `<div class="seg wrap">${GLOBAL_EVENTS.map((e) => `<button class="btn" data-event="${e.event}" title="${esc(e.title)}">${e.label}</button>`).join('')}</div>
@@ -240,6 +243,8 @@ export class ToolPanel {
     if (g === 'climate' && this.lastClimate) this.setClimateSliders(this.lastClimate);
     const inv = document.getElementById('invasive-row');
     if (inv) inv.hidden = this.tool?.id !== 'invasive';
+    const own = document.getElementById('ownlook-row');
+    if (own) own.hidden = this.tool?.id !== 'spawn';
   }
 
   private onCardClick(e: Event): void {
@@ -295,6 +300,8 @@ export class ToolPanel {
     } else if (t.id === 'tool-count') {
       this.count = v;
       label('tool-count-v', `${v}`);
+    } else if (t.id === 'own-look') {
+      this.ownLook = t.checked;
     } else if (t.id === 'invasive-species') {
       this.invasiveSpecies = v;
     } else if (t.id === 'clim-temp') {

@@ -4,6 +4,7 @@ import { CLIMATE_LIMITS } from './commands';
 import { B, BIOMES, MOUNTAIN_ELEVATION, WETLAND_MAX_ELEVATION } from '../world/biomes';
 import { DeathCause } from '../creatures/store';
 import { T } from '../traits/traits';
+import { templateFor } from '../genetics/genetics';
 
 /**
  * What each player command does to the world. Called only by Simulation.apply(), between ticks.
@@ -23,6 +24,8 @@ const CRATER_DEPTH = 0.32;
 export const PLAGUE_SEED = 6;
 const PLAGUE_SEARCH = 12;
 const MAX_SPAWN = 60;
+/** Added plant-eaters: low genetic variation (half that of the world's first animals). */
+export const PLAYER_GROUP_VARIATION = 0.5;
 
 export function applyCommand(sim: Simulation, cmd: Command): CommandResult {
   switch (cmd.kind) {
@@ -41,7 +44,7 @@ export function applyCommand(sim: Simulation, cmd: Command): CommandResult {
       sim.refreshEventEffects();
       return { ok: true, message: { iceAge: 'An ice age has begun: the world will cool by 12 °C over 2 days.', warming: 'A warming period has begun: the world will warm by 12 °C over 2 days.', drought: 'A drought has begun: about 4 days of half the usual moisture.', foodBoom: 'A food boom has begun: plants can grow 80 % more for about 3 days.' }[cmd.event] };
     case 'spawn':
-      return spawn(sim, cmd.x, cmd.y, cmd.count);
+      return spawn(sim, cmd.x, cmd.y, cmd.count, cmd.ownLook ?? false);
     case 'invasive':
       return invasive(sim, cmd.fromSpecies, cmd.x, cmd.y, cmd.count);
     case 'cull':
@@ -251,12 +254,33 @@ function onLand(sim: Simulation, x: number, y: number): boolean {
   return !b.water && !b.barrier;
 }
 
-function spawn(sim: Simulation, x: number, y: number, count: number): CommandResult {
+function spawn(sim: Simulation, x: number, y: number, count: number, ownLook: boolean): CommandResult {
   if (!onLand(sim, x, y)) return { ok: false, message: 'Pick a spot on land (not water or mountains).' };
   const n = Math.max(1, Math.min(MAX_SPAWN, Math.round(count)));
+  let template: Float32Array | undefined;
+  if (ownLook) {
+    // a colour clearly unlike the nearest living species: opposite hue, opposite lightness
+    let near: { hue: number; light: number } | null = null;
+    let best = Infinity;
+    for (const r of sim.species.living()) {
+      const d = Math.hypot(r.x - x, r.y - y);
+      if (d < best) {
+        best = d;
+        near = { hue: r.traitMeans[T.hue], light: r.traitMeans[T.lightness] };
+      }
+    }
+    const hue = (((near ? near.hue : 30) + 120 + sim.toolsRng.next() * 120) % 360 + 360) % 360;
+    const lightness = near && near.light > 0.45 ? 0.22 + 0.08 * sim.toolsRng.next() : 0.68 + 0.08 * sim.toolsRng.next();
+    template = templateFor({ hue, lightness, saturation: 0.55 + 0.2 * sim.toolsRng.next() });
+  }
   const id = sim.species.newRoot(sim.tick, x, y, 'You introduced a new group of plant-eaters:');
-  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, undefined, undefined, true);
-  return { ok: true, message: `You added ${n} plant-eaters (the simple starting template) in the ${place(sim, x, y)}.` };
+  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, template, undefined, true, PLAYER_GROUP_VARIATION);
+  return {
+    ok: true,
+    message: ownLook
+      ? `You added ${n} plant-eaters in the ${place(sim, x, y)}, with their own colouring: choosy animals will not mix with the species already there, so they compete as a separate species.`
+      : `You added ${n} plant-eaters (the simple starting template) in the ${place(sim, x, y)}. If they look like the animals already there they will interbreed and may be absorbed into that species.`,
+  };
 }
 
 function invasive(sim: Simulation, fromSpecies: number, x: number, y: number, count: number): CommandResult {
