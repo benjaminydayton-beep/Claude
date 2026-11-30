@@ -122,6 +122,8 @@ export class Population {
   private diseaseRng: Rng;
   /** Creatures currently ill with plague. */
   sick = 0;
+  /** Deaths per species, by cause (see DEATH_LABELS): shown in the species details. */
+  readonly speciesDeaths = new Map<number, number[]>();
 
   constructor(world: World, water: WaterMap, plants: Plants, corpses: Corpses, behaviorRng: Rng, geneticsRng: Rng, mortalityRng: Rng) {
     this.hash = new SpatialHash(world.extent, 8);
@@ -363,6 +365,7 @@ export class Population {
                   ? DeathCause.OldAge
                   : DeathCause.Starved;
         this.counters.deaths[cause]++;
+        this.recordDeath(s.species[i], cause);
         // the body becomes a corpse: food for scavengers, then soil
         this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants);
         s.energy[i] = 0;
@@ -379,6 +382,12 @@ export class Population {
     this.applyBirths(tick, ledger);
     for (const d of this.dead) this.store.release(d);
     this.dead.length = 0;
+  }
+
+  private recordDeath(species: number, cause: number): void {
+    let d = this.speciesDeaths.get(species);
+    if (!d) this.speciesDeaths.set(species, (d = new Array(DEATH_CAUSES).fill(0)));
+    d[cause]++;
   }
 
   /** Sick creature i may pass the plague to healthy, non-immune creatures within contact distance. */
@@ -411,6 +420,7 @@ export class Population {
     const s = this.store;
     if (!s.alive[slot]) return;
     this.counters.deaths[cause]++;
+    this.recordDeath(s.species[slot], cause);
     this.corpses.add(s.x[slot], s.y[slot], Math.max(0, s.energy[slot]) + Math.max(0, s.body[slot]), ledger, this.ctx.plants);
     s.energy[slot] = 0;
     s.body[slot] = 0;
