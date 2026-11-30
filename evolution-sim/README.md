@@ -54,6 +54,12 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Tour | **❓ Tour** in the top bar: a short guided tour. It opens by itself on your first visit |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 
+## Sharing it with friends
+
+A web version is published as a claude.ai page: https://claude.ai/artifact/CeJfHmNunxCW8vdChZfttv. It is private until you share it with **Share** on that page. In the shared web version, **💾 Save** can't download files (the page isn't allowed to); bookmarks, loading and everything else work.
+
+To publish it somewhere else instead, run `npm run build` and upload the `dist` folder to any static web host (for example itch.io as an HTML game, Netlify or GitHub Pages). The build uses relative paths, so it works from any address.
+
 ## Other commands
 
 | Command | What it does |

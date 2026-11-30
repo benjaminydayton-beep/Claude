@@ -181,7 +181,14 @@ const hud = new Hud(app, {
     renderer.creatures.colorMode = mode;
   },
   onToggleAnalysis: () => analysis.toggle(),
-  onSave: () => send({ t: 'save', seedText: currentSeedText }),
+  onSave: () => {
+    // inside a shared web link the page runs in a locked frame that may not download files
+    if (window.self !== window.top) {
+      tools.onResult({ t: 'result', ok: false, message: 'Saving to a file is not possible in this shared web version: the page is not allowed to download files. Use 🔖 Bookmarks to keep moments while you play, or run the game on your own computer to save files.' });
+      return;
+    }
+    send({ t: 'save', seedText: currentSeedText });
+  },
   onLoad: (file) => {
     void file.arrayBuffer().then((bytes) => worker.postMessage({ t: 'load', bytes } satisfies ToWorker, [bytes]));
   },
@@ -266,7 +273,11 @@ function startWorld(seedText: string): void {
   debug.ready = false;
   const url = new URL(window.location.href);
   url.searchParams.set('seed', text);
-  window.history.replaceState(null, '', url);
+  try {
+    window.history.replaceState(null, '', url);
+  } catch {
+    // some hosts (embedded or sandboxed pages) do not allow changing the address; the seed box still shows it
+  }
   send({ t: 'init', seed: seedFromText(text) });
 }
 
