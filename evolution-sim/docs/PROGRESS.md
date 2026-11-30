@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state
-**Milestone (h), save/load, bookmarks, tour, performance: verification in progress** (2026-11-29).
+**Milestone (h), save/load, bookmarks, tour, performance: DONE** (2026-11-30). Full `npm run check`: all 21 checks passed; the browser check passed 52 of 52. Speed: 541 ticks/s at about 2,200 creatures (27x) and 230 ticks/s at about 5,400 (12x). Drawing about 4,300 creature bodies costs 3.7 ms of JavaScript per frame. **All planned milestones (a)–(h) are done.**
 
 **Milestone (g), player tools, world events and undo: DONE** (2026-11-29). Full `npm run check`: all 20 checks passed. The browser check passed 44 of 44. Speed: 518 ticks/s at about 2,200 creatures (26x). The evolution test results are identical to (f): the tools change nothing unless used.
 
@@ -25,6 +25,7 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
 | e: creature bodies | `e8773bf` | `git checkout e8773bf` |
 | f: analysis, family tree, graphs | `cba3812` | `git checkout cba3812` |
 | g: player tools, events, undo | `da7dcfe` | `git checkout da7dcfe` |
+| h: save/load, bookmarks, tour | `b0da8cc` | `git checkout b0da8cc` |
 
 ## Done
 - **Phase 0:** architecture approved on 2026-11-29 (undo = rewind; plant-eaters only at start; project lives in `evolution-sim/`).
