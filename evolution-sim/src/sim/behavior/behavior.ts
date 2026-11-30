@@ -56,7 +56,7 @@ const COMFORT_DIRS = 6;
 /** Mates are found by calls and scent, which carry further than sight. */
 export const MATE_CALL_RANGE = 2.5;
 /** Extra score for carrying on with a chase already under way. */
-export const CHASE_COMMIT = 0.35;
+export const CHASE_COMMIT = 0;
 const CARE_T = T.care;
 /** Fraction of a full energy reserve a creature needs before it will breed. */
 export const BREED_RESERVE = 0.4;
@@ -246,7 +246,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   // a hunter already chasing an animal stays on that one while it is alive and in sight (switching
   // targets or breaking off every quarter-second would waste every chase)
   let chasing = false;
-  if (hunting && s.action[slot] === Action.Hunt) {
+  if (CHASE_COMMIT > 0 && hunting && s.action[slot] === Action.Hunt) {
     const t = s.target[slot];
     if (t >= 0 && t !== slot && s.alive[t]) {
       const dx = s.x[t] - x;
