@@ -438,7 +438,7 @@ export class Population {
    * Attacker a strikes prey b. Success depends on attack vs resistance, is diluted when b is
    * surrounded by its own kind (each one is less likely to be the one caught), and drops when other
    * hunters of a's species are close by (they compete for the same prey and scare it off). Armoured or toxic
-   * prey hurt the attacker whether or not the attack succeeds. Damage only: a prey that dies
+   * prey hurt the attacker when its bite lands (a miss costs only energy). Damage only: a prey that dies
    * becomes a corpse in its own update, which the attacker can then eat.
    */
   private attack(a: number, b: number): void {
@@ -462,9 +462,10 @@ export class Population {
     }
     const p = (attackOdds(s, a, b) * (0.4 + 0.6 / Math.sqrt(1 + herd))) / (1 + 0.5 * rivals);
     const defense = s.traits[b * TRAIT_COUNT + DEFENSE];
-    s.health[a] -= 0.5 * defense; // spines and toxins hurt the attacker
     s.attackedAgo[b] = 1;
     if (this.mortalityRng.next() < p) {
+      // the bite lands: spines and toxins hurt the attacker (a missed lunge costs it only energy)
+      s.health[a] -= 0.5 * defense;
       s.health[b] -= 0.45 + 0.3 * Math.max(0, s.attack[a] - s.resist[b]);
       this.counters.successfulAttacks++;
     }
