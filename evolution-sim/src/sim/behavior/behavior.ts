@@ -55,6 +55,10 @@ const PACE = [0, 0.6, 0.85, 0.8, 0.55, 0.7, 0.7, 1.1, 1, 0.55];
 const COMFORT_DIRS = 6;
 /** Mates are found by calls and scent, which carry further than sight. */
 export const MATE_CALL_RANGE = 2.5;
+/** Extra score for carrying on with a chase already under way. */
+export const CHASE_COMMIT = 0.35;
+/** Lunges a hunter expects to make in one chase (used to judge whether a hunt is worth it). */
+export const CHASE_LUNGES = 6;
 /** Fraction of a full energy reserve a creature needs before it will breed. */
 export const BREED_RESERVE = 0.4;
 /** Only creatures that absorb at least this much of meat bother with carcasses... */
@@ -233,10 +237,27 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       const visibility = spottedAt(s, w, o);
       if (d > R * visibility) continue;
       // like real predators, hunters lock onto the most conspicuous animal they can see
-      const v = ((((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * attackOdds(s, slot, o) * Math.min(1, s.body[o] / 40)) / (1 + d / R)) * visibility;
+      // a hunt is judged by the chance the whole chase succeeds (several lunges), not one lunge
+      const chase = 1 - Math.pow(1 - attackOdds(s, slot, o), CHASE_LUNGES);
+      const v = ((((effMeat * MEAT_BITE) / PLANT_EFF_MAX) * chase * Math.min(1, s.body[o] / 40)) / (1 + d / R)) * visibility;
       if (v > preyValue) {
         preyValue = v;
         prey = o;
+      }
+    }
+  }
+  // a hunter already chasing an animal stays on that one while it is alive and in sight (switching
+  // targets or breaking off every quarter-second would waste every chase)
+  let chasing = false;
+  if (hunting && s.action[slot] === Action.Hunt) {
+    const t = s.target[slot];
+    if (t >= 0 && t !== slot && s.alive[t]) {
+      const dx = s.x[t] - x;
+      const dy = s.y[t] - y;
+      if (dx * dx + dy * dy <= R * R) {
+        chasing = true;
+        prey = t;
+        preyValue = Math.max(preyValue, 0.3);
       }
     }
   }
@@ -309,7 +330,7 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   sc[o + Action.Rest] = 0.15;
   sc[o + Action.Graze] = hungerDrive * (effPlant / PLANT_EFF_MAX) * (0.3 + 0.7 * Math.min(1, grazeValue));
   sc[o + Action.Scavenge] = corpse >= 0 ? hungerDrive * Math.min(1.3, corpseValue) : 0;
-  sc[o + Action.Hunt] = prey >= 0 ? hungerDrive * Math.min(1.3, preyValue) * (0.6 + 0.4 * aggression) : 0;
+  sc[o + Action.Hunt] = prey >= 0 ? hungerDrive * Math.min(1.3, preyValue) * (0.6 + 0.4 * aggression) + (chasing ? CHASE_COMMIT : 0) : 0;
   sc[o + Action.Drink] = (wt / wsum) * Math.pow(thirst, 1.2) * 4 * waterKnown;
   sc[o + Action.SeekMate] = willing ? (wm / wsum) * 2.2 * (mate >= 0 ? 1 : 0.5) : 0;
   sc[o + Action.Explore] = (we / wsum) * bored;
