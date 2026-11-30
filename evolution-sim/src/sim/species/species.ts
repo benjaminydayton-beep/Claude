@@ -6,6 +6,7 @@ import { BIOMES } from '../world/biomes';
 import type { World } from '../world/World';
 import type { CreatureStore } from '../creatures/store';
 import { describeDifference, inventGenus } from './names';
+import { mutuallyAcceptable, COLOUR_SCALE, SIZE_SCALE, DIET_SCALE } from '../creatures/mating';
 
 /**
  * Species are never assigned by hand. Every CHECK_INTERVAL ticks, each species is tested for a split:
@@ -18,6 +19,10 @@ import { describeDifference, inventGenus } from './names';
 export const CHECK_INTERVAL = 300;
 export const SPLIT_DISTANCE = 1.3;
 export const MIN_MEMBERS = 25;
+/** Mate-choice split: fewer than this share of cross-group pairs accept each other... */
+export const MATING_SPLIT_ACCEPTANCE = 0.25;
+/** ...while most pairs within each group still do. */
+export const MATING_SAME_ACCEPTANCE = 0.6;
 /** A species counts as established in a biome once ≥ this share of it lives there for ≥ 2 days. */
 const MIGRATION_SHARE = 0.15;
 const MIGRATION_TICKS = 2 * DAY_TICKS;
@@ -138,10 +143,25 @@ export class SpeciesTracker {
       const rec = this.records[r];
       const list = members.get(rec.id);
       if (!list || list.length < 2 * MIN_MEMBERS) continue;
-      const split = twoMeans(store, list);
+      // Two ways to become separate species:
+      //  1. the genomes have drifted far apart (typically after a long geographic separation), or
+      //  2. two groups that look different no longer accept each other as mates (mate choice).
+      let split = twoMeans(store, list);
+      let byMating = false;
+      if (split && (split[0].length < MIN_MEMBERS || split[1].length < MIN_MEMBERS || centroidDistance(split[2], split[3]) < SPLIT_DISTANCE)) {
+        split = null;
+        const looks = cueTwoMeans(store, list);
+        if (looks && looks[0].length >= MIN_MEMBERS && looks[1].length >= MIN_MEMBERS &&
+          acceptanceRate(store, looks[0], looks[1]) < MATING_SPLIT_ACCEPTANCE &&
+          acceptanceRate(store, looks[0], looks[0]) > MATING_SAME_ACCEPTANCE && acceptanceRate(store, looks[1], looks[1]) > MATING_SAME_ACCEPTANCE) {
+          const ca = centroidOf(store, looks[0]);
+          const cb = centroidOf(store, looks[1]);
+          split = [looks[0], looks[1], ca, cb];
+          byMating = true;
+        }
+      }
       if (!split) continue;
       const [ga, gb, ca, cb] = split;
-      if (ga.length < MIN_MEMBERS || gb.length < MIN_MEMBERS || centroidDistance(ca, cb) < SPLIT_DISTANCE) continue;
       // the group further from the species' previous average is the new species
       const aIsNew = rec.population > 0 && centroidDistance(ca, rec.centroid) > centroidDistance(cb, rec.centroid);
       const newGroup = aIsNew ? ga : gb;
@@ -160,7 +180,7 @@ export class SpeciesTracker {
       this.push({
         tick,
         kind: 'speciation',
-        text: `${child.name} split from ${rec.name} (${newGroup.length} individuals). ${describeChange(store, newGroup, oldGroup)}`,
+        text: `${child.name} split from ${rec.name} (${newGroup.length} individuals)${byMating ? ': the two groups look different and no longer accept each other as mates' : ''}. ${describeChange(store, newGroup, oldGroup)}`,
         speciesId: child.id,
         x: mx,
         y: my,
@@ -256,7 +276,7 @@ export function centroidDistance(a: ArrayLike<number>, b: ArrayLike<number>): nu
 
 function sqDist(a: Float64Array, b: Float64Array): number {
   let s = 0;
-  for (let g = 0; g < GENE_COUNT; g++) {
+  for (let g = 0; g < a.length; g++) {
     const d = a[g] - b[g];
     s += d * d;
   }
@@ -269,14 +289,37 @@ function sqDist(a: Float64Array, b: Float64Array): number {
  * Exported for tests.
  */
 export function twoMeans(store: CreatureStore, list: number[]): [number[], number[], Float64Array, Float64Array] | null {
-  if (list.length < 2) return null;
   const vecs = list.map((i) => {
     const v = new Float64Array(GENE_COUNT);
     geneVector(store, i, v);
     return v;
   });
-  const mean = new Float64Array(GENE_COUNT);
-  for (const v of vecs) for (let g = 0; g < GENE_COUNT; g++) mean[g] += v[g] / vecs.length;
+  return twoMeansOf(vecs, list, GENE_COUNT);
+}
+
+export function cueTwoMeans(store: CreatureStore, list: number[]): [number[], number[], Float64Array, Float64Array] | null {
+  const vecs = list.map((i) => {
+    const v = new Float64Array(5);
+    cueVector(store, i, v);
+    return v;
+  });
+  return twoMeansOf(vecs, list, 5);
+}
+
+/** Visible mating cues as a vector (same scaling as mating.ts), for finding groups that look different. */
+export function cueVector(store: CreatureStore, i: number, out: Float64Array): void {
+  out[0] = store.lab[i * 3] / COLOUR_SCALE;
+  out[1] = store.lab[i * 3 + 1] / COLOUR_SCALE;
+  out[2] = store.lab[i * 3 + 2] / COLOUR_SCALE;
+  out[3] = Math.log(store.trait(i, T.size)) / SIZE_SCALE;
+  out[4] = store.trait(i, T.diet) / DIET_SCALE;
+}
+
+/** 2-means on vectors (deterministic start: the point furthest from the mean, then the point furthest from that). */
+function twoMeansOf(vecs: Float64Array[], list: number[], dim: number): [number[], number[], Float64Array, Float64Array] | null {
+  if (list.length < 2) return null;
+  const mean = new Float64Array(dim);
+  for (const v of vecs) for (let g = 0; g < dim; g++) mean[g] += v[g] / vecs.length;
   let a = 0;
   for (let k = 1; k < vecs.length; k++) if (sqDist(vecs[k], mean) > sqDist(vecs[a], mean)) a = k;
   let b = a === 0 ? 1 : 0;
@@ -293,12 +336,12 @@ export function twoMeans(store: CreatureStore, list: number[]): [number[], numbe
     let nb = 0;
     for (let k = 0; k < vecs.length; k++) {
       const target = assign[k] === 0 ? ca : cb;
-      for (let g = 0; g < GENE_COUNT; g++) target[g] += vecs[k][g];
+      for (let g = 0; g < dim; g++) target[g] += vecs[k][g];
       if (assign[k] === 0) na++;
       else nb++;
     }
     if (na === 0 || nb === 0) return null;
-    for (let g = 0; g < GENE_COUNT; g++) {
+    for (let g = 0; g < dim; g++) {
       ca[g] /= na;
       cb[g] /= nb;
     }
@@ -307,6 +350,23 @@ export function twoMeans(store: CreatureStore, list: number[]): [number[], numbe
   const gb: number[] = [];
   for (let k = 0; k < list.length; k++) (assign[k] === 0 ? ga : gb).push(list[k]);
   return [ga, gb, ca, cb];
+}
+
+/**
+ * Fraction of sampled pairs (one from each group, or two from the same group when b === a) that
+ * would accept each other as mates. Deterministic sample of up to `pairs` pairs.
+ */
+export function acceptanceRate(store: CreatureStore, a: number[], b: number[], pairs = 200): number {
+  let ok = 0;
+  let n = 0;
+  for (let k = 0; k < pairs; k++) {
+    const i = a[(k * 7919) % a.length];
+    const j = b[(k * 104729 + 31) % b.length];
+    if (i === j) continue;
+    n++;
+    if (mutuallyAcceptable(store, i, j)) ok++;
+  }
+  return n ? ok / n : 1;
 }
 
 function traitMeansOf(store: CreatureStore, list: number[]): Float64Array {

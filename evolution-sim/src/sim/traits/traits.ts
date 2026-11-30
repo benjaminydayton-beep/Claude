@@ -158,6 +158,12 @@ export const TRAITS: TraitDef[] = [
     tradeoff: 'Herding animals stay together: more eyes spot danger and each one is less likely to be the one caught, but they compete for the same food and spread disease.',
   },
   {
+    key: 'choosiness', label: 'Mate choosiness', unit: '', category: 'reproduction', digits: 2,
+    genes: [{ gene: 'cho1', weight: 1 }, { gene: 'cho2', weight: 1 }],
+    min: 0, max: 1, founder: 0.5,
+    tradeoff: 'Choosy animals only mate with partners that look like them (colour, size, hunter or grazer build), so their young are less often poorly-suited mixes. But they turn down partners and may breed less, above all when their own kind is rare.',
+  },
+  {
     key: 'wHunger', label: 'Drive: hunger', unit: '', category: 'behaviour', digits: 2,
     genes: [{ gene: 'wHunger', weight: 1 }],
     min: 0, max: 1, founder: 0.5,

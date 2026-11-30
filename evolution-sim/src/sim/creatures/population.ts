@@ -10,6 +10,7 @@ import {
   adultMass, maxReserve, terrainCost, refreshBody, feltTemperature, thermalStress, currentMass,
 } from './physiology';
 import { geneticDistance } from '../genetics/genetics';
+import { mutuallyAcceptable } from './mating';
 
 // imported constants copied to locals: this loop runs for every creature every tick
 const DT = DT_;
@@ -143,9 +144,10 @@ export class Population {
    * Place `count` founders of the simple base template near (x, y). Returns the energy created,
    * which the caller books (initial stock at world creation, or player-added later).
    * With `copyFrom` (slots of living creatures), each newcomer instead gets an exact copy of one of
-   * their genomes (the invasive-species tool).
+   * their genomes (the invasive-species tool). `youngAdults` gives them ages of 15–30 % of their
+   * lifespan instead of a mix of all ages.
    */
-  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array, copyFrom?: number[]): number {
+  spawnFounders(x: number, y: number, count: number, rng: Rng, tick: number, species = 0, template?: Float32Array, copyFrom?: number[], youngAdults = false): number {
     const s = this.store;
     const w = this.ctx.world;
     let energy = 0;
@@ -172,8 +174,10 @@ export class Population {
       s.hydration[slot] = 0.7 + 0.3 * rng.next();
       s.health[slot] = 1;
       const lifeTicks = s.trait(slot, T.lifespan) * DAY_TICKS;
-      // founders have mixed ages and breeding readiness, so they do not all die (or breed) at once
-      s.age[slot] = Math.floor(rng.next() * 0.6 * lifeTicks);
+      // the world's first animals have mixed ages, so they do not all die (or breed) at once;
+      // groups that arrive later (placed by the player, migrating predators) are young adults,
+      // otherwise many would die of old age before they could raise young
+      s.age[slot] = Math.floor((youngAdults ? 0.15 + 0.15 * rng.next() : rng.next() * 0.6) * lifeTicks);
       s.birthTick[slot] = tick;
       s.matingCooldown[slot] = Math.floor(rng.next() * DAY_TICKS);
       s.action[slot] = Action.Explore;
@@ -240,7 +244,7 @@ export class Population {
           const dx = s.x[m] - s.x[i];
           const dy = s.y[m] - s.y[i];
           if (dx * dx + dy * dy < 2.25) {
-            if (isWilling(s, i) && isWilling(s, m)) this.mate(i, m);
+            if (isWilling(s, i) && isWilling(s, m) && mutuallyAcceptable(s, i, m)) this.mate(i, m);
             done = true;
           }
         } else if (arrived) done = true;

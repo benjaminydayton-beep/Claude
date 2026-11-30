@@ -255,7 +255,7 @@ function spawn(sim: Simulation, x: number, y: number, count: number): CommandRes
   if (!onLand(sim, x, y)) return { ok: false, message: 'Pick a spot on land (not water or mountains).' };
   const n = Math.max(1, Math.min(MAX_SPAWN, Math.round(count)));
   const id = sim.species.newRoot(sim.tick, x, y, 'You introduced a new group of plant-eaters:');
-  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id);
+  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, undefined, undefined, true);
   return { ok: true, message: `You added ${n} plant-eaters (the simple starting template) in the ${place(sim, x, y)}.` };
 }
 
@@ -270,7 +270,7 @@ function invasive(sim: Simulation, fromSpecies: number, x: number, y: number, co
   const picks: number[] = [];
   for (let k = 0; k < n; k++) picks.push(members[sim.toolsRng.int(members.length)]);
   const meat = picks.filter((p) => s.trait(p, T.diet) > 0.5).length;
-  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, fromSpecies, undefined, picks);
+  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, fromSpecies, undefined, picks, true);
   return { ok: true, message: `You moved ${n} copies of ${rec.name}${meat > n / 2 ? ' (meat-eaters)' : ''} to the ${place(sim, x, y)}.` };
 }
 

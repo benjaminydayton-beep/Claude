@@ -5,3 +5,4 @@ reports/
 *.log
 e2e/scratch/
 e2e/test-save.evo
+diag/

@@ -151,7 +151,7 @@ export class Simulation {
       const y = s.y[near];
       if (!id) id = this.species.newRoot(this.tick, x, y, 'A small group of meat-eaters has arrived:');
       const n = Math.min(PREDATOR_GROUP, left);
-      this.ledger.playerAdded += this.population.spawnFounders(x, y, n, this.spawnRng, this.tick, id, template);
+      this.ledger.playerAdded += this.population.spawnFounders(x, y, n, this.spawnRng, this.tick, id, template, undefined, true);
       left -= n;
     }
   }

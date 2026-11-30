@@ -1,3 +1,4 @@
+import { cueDistance2, reluctance, ACCEPT_LIMIT } from '../creatures/mating';
 import type { Rng } from '../core/rng';
 import { DT as DT_ } from '../core/clock';
 import { T, TRAIT_COUNT as TC } from '../traits/traits';
@@ -274,12 +275,14 @@ export function decide(ctx: BehaviorContext, slot: number): void {
   if (waterCell < 0) waterCell = s.waterMemory[slot];
   const waterKnown = waterCell >= 0 ? 1 : 0.3;
 
-  // ---- mate: nearest willing adult, found by calls ----
+  // ---- mate: a willing adult found by calls, that both partners find acceptable (see mating.ts);
+  //      closer and more similar-looking partners are preferred ----
   let mate = -1;
   const willing = s.willing[slot] === 1;
   if (willing) {
     const callRange = R * MATE_CALL_RANGE;
-    let best = callRange * callRange;
+    let best = Infinity;
+    const range2 = callRange * callRange;
     const m = ctx.hash.query(x, y, callRange, NEAR);
     for (let k = 0; k < m; k++) {
       const o = NEAR[k];
@@ -287,8 +290,13 @@ export function decide(ctx: BehaviorContext, slot: number): void {
       const dx = s.x[o] - x;
       const dy = s.y[o] - y;
       const d2 = dx * dx + dy * dy;
-      if (d2 < best) {
-        best = d2;
+      if (d2 > range2) continue;
+      const c2 = cueDistance2(s, slot, o);
+      const mine = reluctance(s, slot, c2);
+      if (mine >= ACCEPT_LIMIT || reluctance(s, o, c2) >= ACCEPT_LIMIT) continue;
+      const score = d2 * (1 + mine);
+      if (score < best) {
+        best = score;
         mate = o;
       }
     }
