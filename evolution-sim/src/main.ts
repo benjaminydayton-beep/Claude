@@ -164,7 +164,7 @@ const debug: EvoDebug = {
     const out: { x: number; z: number }[] = [];
     const s = world.size;
     const land = [3, 2, 5, 1]; // grassland, temperate forest, rainforest, boreal forest
-    for (let c = 0; c < fields.biome.length && out.length < n; c += 97) {
+    for (let c = 0; c < fields.biome.length && out.length < n; c += 37) {
       if (land.includes(fields.biome[c])) out.push({ x: ((c % s) + 0.5) * world.cellSize, z: (Math.floor(c / s) + 0.5) * world.cellSize });
     }
     return out;
