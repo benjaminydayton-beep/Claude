@@ -487,6 +487,39 @@ export async function runVisual(): Promise<VisualReport> {
     report.screenshots.push(`${SHOTS}/first-visit-tour.png`);
     await fresh.close();
 
+    // ---- creature designer and challenges ----
+    await page.evaluate(() => window.__evo.setSpeed(1, false));
+    await page.evaluate(() => window.__evo.visitBiome(3));
+    await page.waitForTimeout(2000);
+    await page.click('[data-group="life"]');
+    await page.click('#open-designer');
+    await page.waitForTimeout(800);
+    await page.click('[data-preset="1"]');
+    await page.waitForTimeout(800);
+    const hunterPoints: number = await page.evaluate(() => window.__evo.designerPoints());
+    await shot('designer');
+    // max out speed: over budget, release is blocked
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLInputElement>('[data-trait="speed"]')!;
+      el.value = el.max;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const blocked: boolean = await page.evaluate(() => (document.getElementById('design-release') as HTMLButtonElement).disabled);
+    check('Designer: a design over the point budget cannot be released', blocked && hunterPoints <= 60, `hunter preset ${hunterPoints.toFixed(0)} points; maxed speed blocked: ${blocked}`);
+    await page.click('[data-preset="1"]');
+    await page.click('#design-release');
+    await page.mouse.move(700, 430);
+    await page.mouse.click(700, 430);
+    const released = await waitResult();
+    check('Designer: releasing the design on the map adds the designed species', !!released?.ok && released.message.includes('Venator rapidus'), released?.message ?? '');
+    await page.click('[data-group="challenges"]');
+    await page.waitForTimeout(3000);
+    const chDone: number = await page.evaluate(() => window.__evo.challengesDone());
+    const chRows: number = await page.evaluate(() => document.querySelectorAll('#challenge-list .challenge').length);
+    check('Challenges: the list shows every challenge and "Designer" is completed', chRows >= 9 && chDone >= 1, `${chRows} challenges, ${chDone} done`);
+    await shot('challenges');
+    await page.keyboard.press('Escape');
+
     // ---- performance with about 5,000 creatures ----
     await page.evaluate(() => window.__evo.setSpeed(1, false));
     const spots: { x: number; z: number }[] = await page.evaluate(() => window.__evo.landSpots(120));

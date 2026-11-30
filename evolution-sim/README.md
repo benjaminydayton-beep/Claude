@@ -51,6 +51,8 @@ Your browser should open the game automatically. If it doesn't, open <http://loc
 | Pin a species | open its details (Analysis → click a species) and press **📌 Pin**: every other species is dimmed on the map and in the charts |
 | Save / load | **💾 Save** (side panel, World) downloads the whole world as a `.evo` file, about 1 MB. **📂 Load** opens one; the world continues exactly where it was. The undo history is not saved |
 | Bookmarks | **🔖 Bookmarks** in the tool bar (or the **B** key) remembers this exact moment; **Return here** goes back to it (undoable). The last 10 are kept, saved with the game, and marked on the Analysis timelines |
+| Creature designer | **Life → 🧬 Design a creature…**: sliders for body, diet, senses, breeding, climate, behaviour and colour, with a live 3D preview. Strong traits cost points from a budget of 60 (diet, temperature, colour and behaviour are free); **Sandbox** removes the limit. **Release on the map**, then click where they should start: they become a new species with your name and evolve from there. Your last design is remembered in this browser |
+| Challenges | **🏆 Challenges** in the tool bar: 9 optional goals (a species splitting off, keeping your design alive 10 days, a species in 7 biomes, 5 species at once, 80 predators, a comeback from 10 to 100, generation 40…) with progress bars and a notice when one is done |
 | Tour | **❓ Tour** in the top bar: a short guided tour. It opens by itself on your first visit |
 | New world | type any seed (a number or words) and press **New world**. The same seed always gives the same world |
 

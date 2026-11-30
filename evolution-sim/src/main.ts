@@ -6,6 +6,8 @@ import { SpeciesPanel } from './ui/species';
 import { AnalysisPanel } from './ui/analysis';
 import { ToolPanel } from './ui/tools';
 import { Tutorial } from './ui/tutorial';
+import { Designer } from './ui/designer';
+import { Challenges } from './ui/challenges';
 import { DAY_TICKS } from './sim/core/clock';
 import type { Command } from './sim/tools/commands';
 import { seedFromText } from './sim/core/rng';
@@ -52,6 +54,9 @@ interface EvoDebug {
   lastResult: { ok: boolean; message: string } | null;
   lastSave: { tick: number; bytes: number } | null;
   tourOpen(): boolean;
+  openDesigner(): void;
+  designerPoints(): number;
+  challengesDone(): number;
   /** Centres (metres) of up to n land cells spread over the map (for tests). */
   landSpots(n: number): { x: number; z: number }[];
   activeEvents(): string[];
@@ -151,6 +156,9 @@ const debug: EvoDebug = {
   lastResult: null,
   lastSave: null,
   tourOpen: () => tutorial.open,
+  openDesigner: () => designer.show(),
+  designerPoints: () => designer.points(),
+  challengesDone: () => challenges.completed(),
   landSpots: (n) => {
     if (!fields || !world) return [];
     const out: { x: number; z: number }[] = [];
@@ -204,12 +212,24 @@ const analysis = new AnalysisPanel(app, {
   },
 });
 
+const designer = new Designer(app, {
+  onRelease: (design, count) => {
+    tools.setDesign(design, count);
+    tools.onResult({ t: 'result', ok: true, message: `Now click on the map to release ${count} ${design.name}.` });
+  },
+});
+const challenges = new Challenges((title, icon) => {
+  tools.onResult({ t: 'result', ok: true, message: `${icon} Challenge complete: ${title}!` });
+  tools.setChallengeCount(challenges.completed(), challenges.total());
+});
 let lastTools: ToolsMessage | null = null;
 const tools = new ToolPanel(app, {
   send: (cmd) => send({ t: 'cmd', cmd }),
   undo: () => send({ t: 'undo' }),
   bookmark: (label) => send({ t: 'bookmark', label }),
   gotoBookmark: (index) => send({ t: 'gotoBookmark', index }),
+  openDesigner: () => designer.show(),
+  onChallengesOpen: () => challenges.refresh(),
   onToolChange: (tool) => {
     renderer.setToolActive(tool !== null);
     document.body.classList.toggle('tool-active', tool !== null);
@@ -269,6 +289,8 @@ function startWorld(seedText: string): void {
   introFlightDone = false;
   const text = seedText.trim() || String(Math.floor(Math.random() * 1e6));
   currentSeedText = text;
+  challenges.reset();
+  tools.setChallengeCount(0, challenges.total());
   hud.setSeed(text);
   debug.ready = false;
   const url = new URL(window.location.href);
@@ -353,6 +375,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       break;
     }
     case 'loaded':
+      challenges.reset();
+      tools.setChallengeCount(0, challenges.total());
       select(-1);
       introFlightDone = false;
       currentSeedText = m.seedText;
@@ -362,6 +386,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
       speciesPanel.update(m);
       analysis.update(m);
       tools.onSpecies(m);
+      if (lastFrame) challenges.setGeneration(lastFrame.population.maxGeneration);
+      challenges.update(m);
       debug.speciesCount = m.species.filter((x) => x.extinctTick === null && x.population > 0).length;
       break;
     case 'inspect':
@@ -495,7 +521,8 @@ canvas.addEventListener('pointerup', (e) => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    if (tools.tool) tools.selectTool(null);
+    if (designer.open) designer.close();
+    else if (tools.tool) tools.selectTool(null);
     else select(-1);
   }
 });

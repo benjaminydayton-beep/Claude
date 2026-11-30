@@ -60,6 +60,8 @@ export interface SpeciesRecord {
   /** Ticks spent with ≥ MIGRATION_SHARE of members in each biome. */
   biomeTime: Float64Array;
   established: Uint8Array;
+  /** Where it came from: evolved in the world, added by the player, or designed by the player. */
+  origin?: 'world' | 'player' | 'designed';
 }
 
 /** 'player' = something the player did (tools and world events). */
@@ -90,9 +92,18 @@ export class SpeciesTracker {
   }
 
   /** A brand-new lineage (founders placed by the world or by the player). */
-  newRoot(tick: number, x: number, y: number, announce?: string): number {
-    const genus = inventGenus(this.rng);
-    const rec = this.create(genus, 'primus', null, tick);
+  newRoot(tick: number, x: number, y: number, announce?: string, opts: { name?: string; origin?: 'world' | 'player' | 'designed' } = {}): number {
+    let genus: string;
+    let epithet = 'primus';
+    const custom = opts.name?.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (custom) {
+      // a name the player chose: first word as the genus, the rest (if any) as the species name
+      const words = custom.split(' ');
+      genus = words[0];
+      epithet = words.slice(1).join(' ') || 'novus';
+    } else genus = inventGenus(this.rng);
+    const rec = this.create(genus, epithet, null, tick);
+    if (opts.origin) rec.origin = opts.origin;
     rec.x = x;
     rec.y = y;
     this.push({ tick, kind: 'founding', text: announce ? `${announce} ${rec.name}.` : `${rec.name} was founded.`, speciesId: rec.id, x, y });

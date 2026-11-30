@@ -102,6 +102,9 @@ export interface SpeciesSummary {
   history: number[];
   /** Deaths so far by cause (see DEATH_LABELS). */
   deaths: number[];
+  origin: 'world' | 'player' | 'designed';
+  /** Number of biomes it has become established in. */
+  biomes: number;
 }
 
 export interface LogEntrySummary {

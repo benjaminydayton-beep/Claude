@@ -1,4 +1,4 @@
-import type { Command } from '../sim/tools/commands';
+import type { Command, CreatureDesign } from '../sim/tools/commands';
 import { CLIMATE_LIMITS } from '../sim/tools/commands';
 import type { ResultMessage, SpeciesMessage, ToolsMessage } from '../sim/protocol';
 import { BIOMES } from '../sim/world/biomes';
@@ -10,7 +10,7 @@ import { BLAST_RADIUS } from '../sim/tools/tools';
  * start world events, set the global climate, and undo. Tools send Commands to the simulation;
  * nothing here changes the world directly.
  */
-export type GroupId = 'land' | 'biome' | 'life' | 'events' | 'climate' | 'bookmarks';
+export type GroupId = 'land' | 'biome' | 'life' | 'events' | 'climate' | 'bookmarks' | 'challenges';
 
 export interface ToolDef {
   id: string;
@@ -33,6 +33,7 @@ const TOOLS: ToolDef[] = [
   { id: 'paint', group: 'biome', label: '🎨 Paint', drag: true, color: 0xffffff, help: 'Give the ground the climate of a biome, so it becomes that biome. Creatures really feel the new temperature and moisture.' },
   { id: 'spawn', group: 'life', label: '🐾 Add plant-eaters', drag: false, color: 0xffffff, help: 'Click on land to add a group built from the simple starting template, as a new species. With their own colouring they stay separate; without it they usually interbreed with the locals and are absorbed into their species.' },
   { id: 'invasive', group: 'life', label: '🧬 Invasive species', drag: false, color: 0xff9ad5, help: 'Click on land to place exact genetic copies of members of the chosen species.' },
+  { id: 'designed', group: 'life', label: '🧬 Release my design', drag: false, color: 0xff9ad5, help: 'Click on land to release the creatures you designed, as a new species. Open the designer to change them.' },
   { id: 'cull', group: 'life', label: '✂ Cull', drag: true, color: 0xff6b6b, help: 'Remove every creature inside the circle. Their bodies are left for scavengers.' },
   { id: 'addFood', group: 'life', label: '🌱 Add food', drag: true, color: 0x7fd36b, help: 'Fill the plants inside the circle to their capacity.' },
   { id: 'removeFood', group: 'life', label: '🔥 Remove food', drag: true, color: 0xb07a40, help: 'Clear all plant food inside the circle. It grows back over time.' },
@@ -47,6 +48,7 @@ const GROUPS: { id: GroupId; label: string }[] = [
   { id: 'events', label: '☄ Events' },
   { id: 'climate', label: '🌡 Climate' },
   { id: 'bookmarks', label: '🔖 Bookmarks' },
+  { id: 'challenges', label: '🏆 Challenges' },
 ];
 
 const GLOBAL_EVENTS: { event: 'iceAge' | 'warming' | 'drought' | 'foodBoom'; label: string; title: string }[] = [
@@ -62,6 +64,10 @@ export interface ToolCallbacks {
   /** The active tool changed (null = look around). */
   onToolChange(tool: ToolDef | null): void;
   bookmark(label: string): void;
+  /** Open the creature designer. */
+  openDesigner(): void;
+  /** The challenges card was opened (fill it). */
+  onChallengesOpen(): void;
   gotoBookmark(index: number): void;
 }
 
@@ -80,6 +86,9 @@ export class ToolPanel {
   biome = 4;
   count = 20;
   invasiveSpecies = 0;
+  /** The creature design waiting to be released (from the designer), and how many. */
+  design: CreatureDesign | null = null;
+  designCount = 20;
   /** Add plant-eaters with their own colouring, so they stay a separate species. */
   ownLook = true;
   private group: GroupId | null = null;
@@ -185,6 +194,8 @@ export class ToolPanel {
         return { kind: 'paintBiome', biome: this.biome, x, y, radius: r, stroke };
       case 'spawn':
         return { kind: 'spawn', x, y, count: this.count, ownLook: this.ownLook };
+      case 'designed':
+        return this.design ? { kind: 'spawn', x, y, count: this.designCount, design: this.design } : null;
       case 'invasive':
         return this.invasiveSpecies ? { kind: 'invasive', fromSpecies: this.invasiveSpecies, x, y, count: this.count } : null;
       case 'cull':
@@ -218,7 +229,7 @@ export class ToolPanel {
       body = `<div class="seg wrap">${land.map((b) => `<button class="btn biome-pick ${b.id === this.biome && this.tool?.id === 'paint' ? 'on' : ''}" data-biome="${b.id}"><span class="swatch" style="background:${hex(b.color)}"></span> ${esc(b.name)}</button>`).join('')}</div>${size}
         <p class="dim small">Painting sets the ground's long-term temperature and moisture to the middle of that biome's range. Mountains and water stay as they are (use the Land tools). Wetland only forms on low ground, so painting it also lowers the land.</p>`;
     } else if (g === 'life') {
-      body = `${toolButtons}
+      body = `<button class="btn wide" id="open-designer">🧬 Design a creature…</button>${toolButtons}
         <label class="small" id="invasive-row">Species to copy <select id="invasive-species"></select></label>
         <label class="small" id="ownlook-row" title="Animals choose mates that look like them. Newcomers that look like the locals interbreed with them and are usually absorbed into the local species within days; with their own colouring they stay a separate species."><input type="checkbox" id="own-look" ${this.ownLook ? 'checked' : ''}> Give them their own colouring (so they stay a separate species)</label>
         ${count}${size}`;
@@ -232,6 +243,8 @@ export class ToolPanel {
         <label class="small slider">Rainfall <input type="range" id="clim-rain" min="${L.globalRain.min * 100}" max="${L.globalRain.max * 100}" step="1" value="0"> <b id="clim-rain-v">+0 %</b></label>
         <label class="small slider">Season speed (year length) <input type="range" id="clim-year" min="${L.yearDays.min}" max="${L.yearDays.max}" step="1" value="8"> <b id="clim-year-v">8 days</b></label>
         <p class="dim small">These shift the whole world, on top of the climate's own slow random drift. Each change can be undone. A shorter year means faster seasons.</p>`;
+    } else if (g === 'challenges') {
+      body = `<div id="challenge-list"></div>`;
     } else if (g === 'bookmarks') {
       body = `<div class="row"><input id="bookmark-name" type="text" placeholder="Name (optional)" maxlength="40" spellcheck="false" autocomplete="off"><button class="btn" id="bookmark-now" title="Remember this exact moment (B)">🔖 Bookmark now</button></div>
         <div id="bookmark-list">${this.bookmarkListHtml()}</div>
@@ -240,6 +253,7 @@ export class ToolPanel {
     const help = this.tool ? `<p class="small tool-help"><b>${esc(this.tool.label)}:</b> ${esc(this.tool.help)} ${this.tool.drag ? 'Click or drag on the map.' : 'Click on the map.'} Right-drag moves the camera; press Esc to go back to looking around.</p>` : g === 'climate' || g === 'events' ? '' : '<p class="dim small">Pick a tool, then click on the map.</p>';
     card.innerHTML = `<div class="tool-card-head"><b>${GROUPS.find((x) => x.id === g)!.label}</b><span class="spacer"></span><button class="btn tiny" id="tool-card-close" title="Close">✕</button></div>${body}${help}`;
     if (g === 'life') this.fillSpeciesSelect();
+    if (g === 'challenges') this.cb.onChallengesOpen();
     if (g === 'climate' && this.lastClimate) this.setClimateSliders(this.lastClimate);
     const inv = document.getElementById('invasive-row');
     if (inv) inv.hidden = this.tool?.id !== 'invasive';
@@ -269,6 +283,10 @@ export class ToolPanel {
     if (bb) {
       this.biome = Number(bb.dataset.biome);
       this.selectTool(TOOLS.find((x) => x.id === 'paint')!);
+      return;
+    }
+    if (t.closest('#open-designer')) {
+      this.cb.openDesigner();
       return;
     }
     if (t.closest('#bookmark-now')) {
@@ -407,6 +425,19 @@ export class ToolPanel {
     this.msgTimer = setTimeout(() => {
       el.hidden = true;
     }, m.ok ? 6000 : 4000);
+  }
+
+  /** Show how many challenges are done on the tool-bar button. */
+  setChallengeCount(done: number, total: number): void {
+    const b = this.root.querySelector<HTMLButtonElement>('[data-group="challenges"]');
+    if (b) b.textContent = `🏆 Challenges ${done}/${total}`;
+  }
+
+  /** The designer released a design: pick the tool that places it. */
+  setDesign(design: CreatureDesign, count: number): void {
+    this.design = design;
+    this.designCount = count;
+    this.selectToolById('designed');
   }
 
   /** Text of the last message (for the browser test). */

@@ -5,7 +5,7 @@ import { deepClone } from '../../src/sim/core/snapshot';
 import { B, BIOMES, MOUNTAIN_ELEVATION } from '../../src/sim/world/biomes';
 import { DAY_TICKS } from '../../src/sim/core/clock';
 import { DeathCause } from '../../src/sim/creatures/store';
-import { GENE_COUNT } from '../../src/sim/traits/traits';
+import { GENE_COUNT, T } from '../../src/sim/traits/traits';
 import { CRATER_RADIUS } from '../../src/sim/tools/tools';
 import type { Command } from '../../src/sim/tools/commands';
 
@@ -314,5 +314,34 @@ describe('player tools: energy and determinism', () => {
     const b = play(52);
     expect(a.sim.hash()).toBe(b.sim.hash());
     expect(Session.replay({ seed: 52 }, a.log, a.sim.tick).hash()).toBe(a.sim.hash());
+  });
+
+  it('a designed creature: released with its traits, its name, as a designed species; refused in water unless it swims', () => {
+    const sim = new Simulation({ seed: 81, founders: 0, predatorFounders: 0 });
+    const p = landSpot(sim);
+    const r = sim.apply({ kind: 'spawn', x: p.x, y: p.y, count: 12, design: { name: 'Venator rapidus', traits: { diet: 0.85, speed: 1.3, size: 1.4, hue: 15, lightness: 0.32, defense: 99 } } });
+    expect(r.ok).toBe(true);
+    const rec = sim.species.records[sim.species.records.length - 1];
+    expect(rec.name).toBe('Venator rapidus');
+    expect(rec.origin).toBe('designed');
+    const s = sim.population.store;
+    let n = 0;
+    let diet = 0;
+    let speed = 0;
+    let defense = 0;
+    for (let i = 0; i < s.end; i++) {
+      if (!s.alive[i]) continue;
+      n++;
+      diet += s.trait(i, T.diet);
+      speed += s.trait(i, T.speed);
+      defense += s.trait(i, T.defense);
+    }
+    expect(n).toBe(12);
+    expect(diet / n).toBeGreaterThan(0.75);
+    expect(speed / n).toBeGreaterThan(1.15);
+    // out-of-range values are clamped to the trait's range, never beyond
+    expect(defense / n).toBeLessThanOrEqual(1);
+    expect(defense / n).toBeGreaterThan(0.8);
+    expect(sim.apply({ kind: 'spawn', x: 2, y: 2, count: 5, design: { name: 'Landlubber', traits: {} } }).ok).toBe(false);
   });
 });

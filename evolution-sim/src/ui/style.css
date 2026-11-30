@@ -231,3 +231,40 @@ body.tool-active #view { cursor: crosshair; }
 .tour-head, .tour-buttons { display: flex; align-items: center; gap: 6px; }
 .tour-head .spacer, .tour-buttons .spacer { flex: 1; }
 .tour-target { outline: 2px solid #ffd25a; outline-offset: 3px; border-radius: 8px; }
+
+/* ---- creature designer ---- */
+#designer {
+  position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 20;
+  width: min(860px, calc(100vw - 16px)); max-height: calc(100vh - 64px); overflow-y: auto;
+  background: var(--bg-solid); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+#designer header { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+#designer header .spacer { flex: 1; }
+.designer-body { display: grid; grid-template-columns: 330px 1fr; gap: 14px; margin-top: 8px; }
+.designer-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#designer-preview { width: 100%; height: auto; aspect-ratio: 16 / 10; border-radius: 8px; background: #9fcbe6; }
+#designer label { display: flex; align-items: center; gap: 8px; }
+#design-name { flex: 1; min-width: 0; background: rgba(0, 0, 0, 0.3); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.budget .row { justify-content: space-between; }
+.budget .bar > span { background: var(--accent); }
+.budget .bar > span.over { background: var(--bad); }
+#design-release:disabled { opacity: 0.6; cursor: not-allowed; background: var(--bad); border-color: var(--bad); }
+.designer-right { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; align-content: start; min-width: 0; }
+.designer-right section h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); margin: 6px 0 4px; }
+.design-trait { display: grid !important; grid-template-columns: 1fr 1.2fr 64px; gap: 6px; font-size: 12px; margin: 2px 0; }
+.design-trait input { width: 100%; min-width: 0; }
+.design-trait b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+.free { color: var(--accent); font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
+@media (max-width: 720px) {
+  .designer-body, .designer-right { grid-template-columns: 1fr; }
+}
+
+/* ---- challenges ---- */
+.challenge { display: grid; grid-template-columns: 26px 1fr 150px; gap: 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.challenge .ch-icon { font-size: 18px; text-align: center; }
+.challenge.done b { color: var(--accent); }
+.ch-progress { display: flex; flex-direction: column; gap: 2px; }
+.ch-progress .bar > span { background: #ffd25a; }
+.challenge.done .ch-progress .bar > span { background: var(--accent); }
+@media (max-width: 720px) { .challenge { grid-template-columns: 26px 1fr; } .ch-progress { grid-column: 2; } }

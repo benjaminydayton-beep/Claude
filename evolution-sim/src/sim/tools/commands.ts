@@ -18,10 +18,16 @@ export type Command =
   /** ownLook: give the newcomers a colour clearly unlike the animals living there, so the two do not
    *  accept each other as mates and the newcomers stay a separate species (otherwise they are usually
    *  absorbed into the local species by interbreeding). */
-  | { kind: 'spawn'; x: number; y: number; count: number; ownLook?: boolean }
+  | { kind: 'spawn'; x: number; y: number; count: number; ownLook?: boolean; design?: CreatureDesign }
   | { kind: 'invasive'; fromSpecies: number; x: number; y: number; count: number }
   | { kind: 'cull'; x: number; y: number; radius: number; stroke?: number }
   | { kind: 'food'; mode: 'add' | 'remove'; x: number; y: number; radius: number; stroke?: number };
+
+/** A creature from the designer: a species name and trait values (any trait not given keeps the starting value). */
+export interface CreatureDesign {
+  name: string;
+  traits: Record<string, number>;
+}
 
 export interface CommandResult {
   ok: boolean;
@@ -50,7 +56,7 @@ export function commandLabel(c: Command): string {
     case 'event':
       return { iceAge: 'ice age', warming: 'warming', drought: 'drought', foodBoom: 'food boom', meteor: 'meteor', plague: 'plague' }[c.event];
     case 'spawn':
-      return 'add creatures';
+      return c.design ? 'release your design' : 'add creatures';
     case 'invasive':
       return 'invasive species';
     case 'cull':

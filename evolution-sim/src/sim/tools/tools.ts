@@ -1,9 +1,9 @@
 import type { Simulation } from '../Simulation';
-import type { Command, CommandResult, TerraformMode } from './commands';
+import type { Command, CommandResult, CreatureDesign, TerraformMode } from './commands';
 import { CLIMATE_LIMITS } from './commands';
 import { B, BIOMES, MOUNTAIN_ELEVATION, WETLAND_MAX_ELEVATION } from '../world/biomes';
 import { DeathCause } from '../creatures/store';
-import { T } from '../traits/traits';
+import { T, TRAITS } from '../traits/traits';
 import { templateFor } from '../genetics/genetics';
 
 /**
@@ -47,7 +47,7 @@ export function applyCommand(sim: Simulation, cmd: Command): CommandResult {
       sim.refreshEventEffects();
       return { ok: true, message: { iceAge: 'An ice age has begun: the world will cool by 12 °C over 2 days.', warming: 'A warming period has begun: the world will warm by 12 °C over 2 days.', drought: 'A drought has begun: about 4 days of half the usual moisture.', foodBoom: 'A food boom has begun: plants can grow 80 % more for about 3 days.' }[cmd.event] };
     case 'spawn':
-      return spawn(sim, cmd.x, cmd.y, cmd.count, cmd.ownLook ?? false);
+      return cmd.design ? spawnDesign(sim, cmd.x, cmd.y, cmd.count, cmd.design) : spawn(sim, cmd.x, cmd.y, cmd.count, cmd.ownLook ?? false);
     case 'invasive':
       return invasive(sim, cmd.fromSpecies, cmd.x, cmd.y, cmd.count);
     case 'cull':
@@ -285,7 +285,7 @@ function spawn(sim: Simulation, x: number, y: number, count: number, ownLook: bo
     targets.saturation = 0.55 + 0.2 * sim.toolsRng.next();
   }
   const template = templateFor(targets);
-  const id = sim.species.newRoot(sim.tick, x, y, 'You introduced a new group of plant-eaters:');
+  const id = sim.species.newRoot(sim.tick, x, y, 'You introduced a new group of plant-eaters:', { origin: 'player' });
   sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, template, undefined, true, PLAYER_GROUP_VARIATION);
   return {
     ok: true,
@@ -293,6 +293,30 @@ function spawn(sim: Simulation, x: number, y: number, count: number, ownLook: bo
       ? `You added ${n} plant-eaters in the ${place(sim, x, y)}, with their own colouring: choosy animals will not mix with the species already there, so they compete as a separate species.`
       : `You added ${n} plant-eaters in the ${place(sim, x, y)}. They look like the animals already there, so they will interbreed and may be absorbed into that species.`,
   };
+}
+
+/**
+ * Release creatures from the designer. Trait values are clamped to each trait's range and turned
+ * into genes (templateFor); the group has low variation and starts as young adults, like other added
+ * groups, and then evolves freely. The point budget is a rule of the designer screen, not of the world:
+ * here every trait still has its real cost in energy.
+ */
+function spawnDesign(sim: Simulation, x: number, y: number, count: number, design: CreatureDesign): CommandResult {
+  const swims = (design.traits.swimming ?? 0) >= 0.6;
+  const b = BIOMES[sim.world.biome[sim.world.cellIndex(x, y)]];
+  if (b.barrier || (b.water && !swims)) return { ok: false, message: swims ? 'Pick a spot that is not deep ocean or mountains.' : 'Pick a spot on land (only strong swimmers can start in water).' };
+  const targets: Record<string, number> = {};
+  for (const [key, v] of Object.entries(design.traits)) {
+    const t = T[key];
+    if (t === undefined || !Number.isFinite(v)) continue;
+    const def = TRAITS[t];
+    targets[key] = Math.min(def.max - (def.max - def.min) * 0.01, Math.max(def.min + (def.max - def.min) * 0.01, v));
+  }
+  const n = Math.max(1, Math.min(MAX_SPAWN, Math.round(count)));
+  const id = sim.species.newRoot(sim.tick, x, y, 'You released a species of your own design:', { name: design.name, origin: 'designed' });
+  sim.ledger.playerAdded += sim.population.spawnFounders(x, y, n, sim.toolsRng, sim.tick, id, templateFor(targets), undefined, true, PLAYER_GROUP_VARIATION);
+  const rec = sim.species.get(id)!;
+  return { ok: true, message: `You released ${n} ${rec.name} in the ${place(sim, x, y)}. From here on they evolve like everything else.` };
 }
 
 function invasive(sim: Simulation, fromSpecies: number, x: number, y: number, count: number): CommandResult {

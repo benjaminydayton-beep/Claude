@@ -321,6 +321,12 @@ The owner reported: one species dominates and rarely branches; groups placed by 
 
 **Still not achieved:** armour and speed do not evolve *because of* predators. Prey speed rose (1.04 → 1.23–1.33) but equally in worlds without predators, and armour differs only by about 0.01. Predation is still about 7 % of deaths, too little to select for costly defences. Camouflage remains the robust anti-predator response.
 
+## Creature designer and challenges (owner's request, 2026-11-30)
+Owner's choices: challenges as the engagement feature; a designer with a point budget plus a sandbox switch; designs may have any diet.
+- **Designer** (`src/ui/designer.ts`): 19 traits on sliders, a live preview drawn by the real body renderer, 5 presets. Raising a strong trait above its starting value costs points (weights in the file); budget 60; sandbox removes the limit. Releasing uses the spawn command with a `design` (`tools.ts: spawnDesign`): trait values are clamped to each trait's range and turned into genes; low variation; young adults; the species gets the player's name and `origin: 'designed'`. The budget is a rule of the designer only: in the world every trait still costs energy.
+- **Challenges** (`src/ui/challenges.ts`): 9 goals computed from the species reports (each species now reports where it came from and how many biomes it is established in). They are display-only and never change the world. They count again from zero for a new or loaded world.
+- **Tests:** a designed release (traits applied, name, origin, clamping, refused in water); browser checks for the budget blocking a release, releasing a design on the map, and the challenges list.
+
 ## What is not done, or differs from the spec (all milestones)
 - **Predation and evolution:** under predation only camouflage evolves reliably. Armour shows no reliable response and prey tend to get slower. The test asserts camouflage only; armour and speed are measured and reported (decided with the owner in milestone d).
 - **Predators are seeded:** worlds start with a small group of simple meat-eaters (owner's decision); carnivory did not evolve from plant-eaters alone in practical time.
