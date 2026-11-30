@@ -106,6 +106,8 @@ const FIELDS = {
   attackedAgo: [Uint16Array, 1],
   /** Current fear level 0..1 (for alarm calls and the inspector). */
   fear: [Float32Array, 1],
+  /** Slot of the last attacker whose bite landed on it, or -1. */
+  hitBy: [Int32Array, 1],
   /** Plague: ticks of infection left (0 = not infected), and ticks of immunity left afterwards. */
   infected: [Uint16Array, 1],
   immune: [Uint16Array, 1],
@@ -165,6 +167,7 @@ export class CreatureStore {
   corpse!: Int32Array;
   attackedAgo!: Uint16Array;
   fear!: Float32Array;
+  hitBy!: Int32Array;
   infected!: Uint16Array;
   immune!: Uint16Array;
   genome!: Float32Array;
@@ -206,6 +209,7 @@ export class CreatureStore {
     this.target[slot] = -1;
     this.waterMemory[slot] = -1;
     this.corpse[slot] = -1;
+    this.hitBy[slot] = -1;
     this.count++;
     return slot;
   }

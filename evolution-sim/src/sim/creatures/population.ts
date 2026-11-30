@@ -373,7 +373,16 @@ export class Population {
         this.counters.deaths[cause]++;
         this.recordDeath(s.species[i], cause);
         // the body becomes a corpse: food for scavengers, then soil
-        this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants, killed);
+        const body = this.corpses.add(s.x[i], s.y[i], Math.max(0, s.energy[i]) + Math.max(0, s.body[i]), ledger, ctx.plants, killed);
+        // the hunter that made the kill starts eating straight away, while the meat is fresh
+        const k = s.hitBy[i];
+        if (killed && body >= 0 && k >= 0 && s.alive[k] && s.action[k] === Action.Hunt && s.target[k] === i) {
+          s.action[k] = Action.Scavenge;
+          s.corpse[k] = body;
+          s.target[k] = -1;
+          s.tx[k] = s.x[i];
+          s.ty[k] = s.y[i];
+        }
         s.energy[i] = 0;
         s.body[i] = 0;
         s.alive[i] = 0;
@@ -466,6 +475,7 @@ export class Population {
     if (this.mortalityRng.next() < p) {
       // the bite lands: spines and toxins hurt the attacker (a missed lunge costs it only energy)
       s.health[a] -= 0.5 * defense;
+      s.hitBy[b] = a;
       s.health[b] -= 0.45 + 0.3 * Math.max(0, s.attack[a] - s.resist[b]);
       this.counters.successfulAttacks++;
     }

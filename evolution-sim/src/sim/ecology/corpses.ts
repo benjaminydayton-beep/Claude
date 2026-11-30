@@ -54,15 +54,15 @@ export class Corpses {
     this.head = new Int32Array(world.cells).fill(-1);
   }
 
-  /** Add a corpse. If the pool is full, the energy rots at once instead (booked as decay). */
-  add(x: number, y: number, e: number, ledger: EnergyLedger, plants: Plants, fromKill = false): void {
-    if (e <= 0) return;
+  /** Add a corpse; returns its index, or -1. If the pool is full, the energy rots at once instead (booked as decay). */
+  add(x: number, y: number, e: number, ledger: EnergyLedger, plants: Plants, fromKill = false): number {
+    if (e <= 0) return -1;
     let i: number;
     if (this.free.length) i = this.free.pop()!;
     else if (this.end < this.capacity) i = this.end++;
     else {
       this.rot(this.world.cellIndex(x, y), e, ledger, plants);
-      return;
+      return -1;
     }
     this.x[i] = x;
     this.y[i] = y;
@@ -71,6 +71,7 @@ export class Corpses {
     this.age[i] = 0;
     this.fromKill[i] = fromKill ? 1 : 0;
     this.count++;
+    return i;
   }
 
   private rot(cell: number, e: number, ledger: EnergyLedger, plants: Plants): void {
