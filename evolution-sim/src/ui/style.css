@@ -268,3 +268,7 @@ body.tool-active #view { cursor: crosshair; }
 .ch-progress .bar > span { background: #ffd25a; }
 .challenge.done .ch-progress .bar > span { background: var(--accent); }
 @media (max-width: 720px) { .challenge { grid-template-columns: 26px 1fr; } .ch-progress { grid-column: 2; } }
+/* fixed widths: the undo text changes every second and must not shift the other buttons while you aim */
+#undo { width: 270px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: center; }
+.tool-row [data-group="challenges"] { min-width: 138px; font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) { #undo { width: auto; max-width: 100%; } }
