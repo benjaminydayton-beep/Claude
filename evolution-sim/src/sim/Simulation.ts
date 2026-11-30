@@ -399,6 +399,7 @@ export class Simulation {
       x: r.x,
       y: r.y,
       history: downsampleHistory(r.history, 150),
+      deaths: this.population.speciesDeaths.get(r.id)?.slice() ?? [],
     }));
     return out.sort((a, b) => (a.extinctTick === null) === (b.extinctTick === null) ? b.population - a.population : a.extinctTick === null ? -1 : 1);
   }

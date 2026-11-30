@@ -9,10 +9,16 @@ import { describeDifference, inventGenus } from './names';
 import { mutuallyAcceptable, COLOUR_SCALE, SIZE_SCALE, DIET_SCALE } from '../creatures/mating';
 
 /**
- * Species are never assigned by hand. Every CHECK_INTERVAL ticks, each species is tested for a split:
- * a two-group clustering (2-means) on its members' genes. If the two groups' average genomes are at
- * least SPLIT_DISTANCE apart and both have at least MIN_MEMBERS, the group further from the
- * species' previous average becomes a new species whose ancestor is the old one.
+ * Species are never assigned by hand. Every CHECK_INTERVAL ticks, each species is tested for a split,
+ * in two ways:
+ *  1. Genes: a two-group clustering (2-means) on its members' genes. If the two groups' average
+ *     genomes are at least SPLIT_DISTANCE apart (about twice what a well-mixed population shows by
+ *     chance: measured at most 0.44) and both have at least MIN_MEMBERS, they are split.
+ *  2. Mate choice: a 2-means clustering on what they look like (colour, size, build). If the two
+ *     groups mostly refuse each other as mates (see creatures/mating.ts) while each still accepts its
+ *     own kind, they are split: this is the biological definition of a species.
+ * The group further from the species' previous average becomes a new species whose ancestor is the
+ * old one.
  * Distances use the same units as hybrid viability (two unrelated founders ≈ 1.4 apart).
  * Species never merge back, so the record of species forms a proper family tree.
  */

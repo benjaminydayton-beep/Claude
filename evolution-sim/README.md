@@ -128,15 +128,17 @@ bench/  e2e/  scripts/check.ts
   - keen senses → a bigger head
 
   Because these change smoothly with the genes, related species look related. Far-away creatures are drawn as simple blobs to stay fast.
+- **Mate choice.** Animals only mate with partners that look similar enough: colour, body size, and hunter or grazer build. How picky they are is their own heritable trait, "Mate choosiness". Being choosy costs mating opportunities, above all when their own kind is rare. This keeps hunters from breeding with their prey, and lets groups that come to look different stop interbreeding.
 - **Species.**
-  - Every 15 sim-seconds, each species' genomes are split into two groups (2-means clustering).
-  - If the two groups' average genomes are far enough apart, the further group becomes a new species, with the old one as its ancestor.
+  - Every 15 sim-seconds, each species is checked for a split, in two ways.
+  - Genes: its genomes are split into two groups (2-means clustering). If the two groups' average genomes are far enough apart (about twice what a well-mixed population shows by chance), the further group becomes a new species.
+  - Mate choice: if two groups that look different mostly refuse each other as mates while each still accepts its own kind, they are separate species.
   - Parents that are genetically far apart have fewer viable young, and none beyond a threshold.
   - Names are Latin-style and describe what changed (e.g. *frigidus* for a cold-loving split). Species never merge back, so the record is a family tree.
 - **Player tools.** Every tool is a command applied between two ticks. The same seed plus the same commands at the same ticks always gives the same world; a test replays a command log to check this.
   - **Land:** raise, lower, flatten, mountain wall, add water (a lake, or sea if it touches the ocean), drain water (new land, such as a land bridge). Higher ground is colder, by the same altitude rule the world was built with. Lakes, drinking water and biomes are worked out again straight away.
   - **Biomes:** painting gives the ground the long-term temperature and moisture of the middle of that biome's range, so it really becomes that biome and creatures feel the new climate.
-  - **Life:** add a group of simple plant-eaters (a new species), copy members of a species somewhere else (an invasive species: exact genetic copies), cull an area (bodies are left as carcasses), add or clear plant food.
+  - **Life:** add a group of simple plant-eaters (a new species, with low genetic variation, suited to the local climate, and by default with their own colouring so they don't simply merge into the local species), copy members of a species somewhere else (an invasive species: exact genetic copies), cull an area (bodies are left as carcasses), add or clear plant food.
   - **Climate:** global temperature and rainfall sliders and the year length (season speed), on top of the natural drift.
   - **World events** change only the environment, never genes: ice age (−12 °C over 2 days, 6 days cold, 4 to recover), warming (the reverse), drought (half the moisture, 4 days), food boom (+80 % plant capacity, 3 days), meteor (crater, deaths near it, then 2 days of dust winter: −4 °C and slower plant growth) and plague (spreads by contact, fastest in crowds; drains health; survivors are immune for 4 days; it does not target any trait).
   - **Undo** keeps an exact in-memory copy of the whole world before each action.

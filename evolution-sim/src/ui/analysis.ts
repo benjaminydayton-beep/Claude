@@ -1,3 +1,4 @@
+import { DEATH_LABELS } from '../sim/creatures/store';
 import type { SpeciesMessage, SpeciesSummary, HistogramMessage, LogEntrySummary } from '../sim/protocol';
 import { DAY_TICKS } from '../sim/core/clock';
 import { TRAITS } from '../sim/traits/traits';
@@ -17,6 +18,18 @@ type Tab = 'tree' | 'populations' | 'traits' | 'events';
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
 const days = (tick: number): string => (tick / DAY_TICKS).toFixed(1);
+/** "Deaths so far: 60 % old age, 25 % starved, …" (biggest causes first). */
+function deathLine(deaths: number[]): string {
+  const total = deaths.reduce((a, b) => a + b, 0);
+  if (!total) return '';
+  const parts = deaths
+    .map((n, i) => ({ n, label: DEATH_LABELS[i] }))
+    .filter((d) => d.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 4)
+    .map((d) => `${Math.round((100 * d.n) / total)} % ${d.label}`);
+  return `<p class="small">Deaths so far (${total}): ${parts.join(', ')}</p>`;
+}
 const fmt = (n: number, d: number): string => n.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 /**
@@ -548,6 +561,7 @@ export class AnalysisPanel {
     el.innerHTML = `
       <h3><span class="swatch" style="background:${hex(speciesColor(s.id))}"></span> <i>${esc(s.name)}</i></h3>
       <p class="small">${s.extinctTick !== null ? `<b>Extinct</b> on day ${days(s.extinctTick)}` : `<b>${s.population}</b> alive`} · peak ${s.peakPopulation} · founded day ${days(s.foundedTick)} · lives mostly in ${esc(s.homeBiome.toLowerCase())}</p>
+      ${deathLine(s.deaths)}
       <p class="small">Ancestry: ${chain.length ? chain.map((p) => `<a data-species="${p.id}"><i>${esc(p.name)}</i></a>`).join(' ← ') : 'an original lineage'}</p>
       ${spark}
       <div class="row small"><button class="btn tiny" data-goto="${s.id}">Fly there</button> <button class="btn tiny" data-ranges="1">Show species ranges</button> <button class="btn tiny" data-histogram="1">Trait histograms</button> <button class="btn tiny ${this.pinned === s.id ? 'on' : ''}" data-pin="${s.id}" title="Highlight this species on the map (others are dimmed) and in every chart">📌 ${this.pinned === s.id ? 'Pinned' : 'Pin'}</button></div>

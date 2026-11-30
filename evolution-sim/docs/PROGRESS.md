@@ -293,6 +293,34 @@ These cloud sessions can push the branch but not git tags. Each milestone's comm
   - The browser check now measures the drawing cost with about 5,000 creatures (see the check summary).
 - **Tests:** 7 new automated tests (an exact save round trip that continues identically, replaying a saved command log, refusing bad files and unknown classes, edge-case numbers and shared references, bookmarks returning and undoing, the 10-bookmark limit). Browser checks: bookmark, return and undo; save to a real file and load it back; the tour start to finish and its first-visit opening; 5,000 creatures drawn.
 
+## After milestone (h): genetic diversity and speciation (owner's request, 2026-11-30)
+The owner reported: one species dominates and rarely branches; groups placed by the player die off quickly. The owner chose to keep the starting predators but wanted prey and predators to evolve in response to each other.
+
+**What I measured first** (3 worlds × 40 days, about 20–35 generations):
+- 0 species splits in every world.
+- Mating took the nearest willing adult of *any* species, so hunters bred with their prey and every new variety was blended back.
+- Placed groups: random ages up to 60 % of their lifespan, and they bred with the locals.
+- Predators killed only 11–305 animals per world (old age killed 8,000–11,000). Predators lived mostly on carcasses.
+
+**What changed:**
+1. **Mate recognition** (`src/sim/creatures/mating.ts`) and a new heritable trait **Mate choosiness**. Animals only accept partners that look similar enough (OKLab colour, size, diet build); both partners must accept.
+2. **Second speciation route:** two groups that look different and mostly refuse each other as mates (fewer than 25 % of cross pairs accept, more than 60 % within each group) become separate species.
+3. **Split threshold for genomes** lowered from 1.3 to 0.9. A well-mixed population measures at most 0.44 by chance (tested over 8 worlds and 4 population sizes), so 0.9 still needs real divergence. Regional populations measured 0.5–1.25 apart.
+4. **Fixed bug:** the 2-means distance always summed one entry per gene, which broke clustering on shorter vectors.
+5. **Placed groups:** young adults (15–30 % of lifespan), low genetic variation (the spec's "base template, low variation"), suited to the local climate (preferred temperature and insulation of nearby plant-eaters, or the local average), and by default their own colouring.
+6. **Deaths per species by cause**, shown in the species details.
+
+**Results:**
+- **Splits:** 2–6 per world in 40 days, with 3–6 species alive at day 40 (before: 0 splits). Without predators, no splits happen: the predators' own lineages and the prey's responses to them drive most of the branching.
+- **Predation:** kills rose about 3×, to 700–960 per world (predators no longer dilute themselves by mating with prey), and predators persist in all test worlds.
+- **Placed groups:** placing the original starting form near locals, their genes spread widely (their family line grew to 170–570 animals), but within days they were absorbed into the local species by interbreeding. With their own colouring and suited to the local climate, in 3 worlds they died out after 12 days, after about 20 days, and were still 34 strong after 20 days. Before, all were gone within 2–10 days, their young starving.
+
+**Tried and rejected** (measured, no improvement):
+- Faster carcass rotting (3 %/s, 2 %/s): predators died out in all test worlds; they need carcasses.
+- Easier attacks: fewer kills and fewer splits.
+
+**Still not achieved:** armour and speed do not evolve *because of* predators. Prey speed rose (1.04 → 1.23–1.33) but equally in worlds without predators, and armour differs only by about 0.01. Predation is still about 7 % of deaths, too little to select for costly defences. Camouflage remains the robust anti-predator response.
+
 ## What is not done, or differs from the spec (all milestones)
 - **Predation and evolution:** under predation only camouflage evolves reliably. Armour shows no reliable response and prey tend to get slower. The test asserts camouflage only; armour and speed are measured and reported (decided with the owner in milestone d).
 - **Predators are seeded:** worlds start with a small group of simple meat-eaters (owner's decision); carnivory did not evolve from plant-eaters alone in practical time.

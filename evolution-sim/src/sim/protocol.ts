@@ -100,6 +100,8 @@ export interface SpeciesSummary {
   y: number;
   /** Population over time, flattened [tick, population, tick, population, ...] (at most ~150 points). */
   history: number[];
+  /** Deaths so far by cause (see DEATH_LABELS). */
+  deaths: number[];
 }
 
 export interface LogEntrySummary {
